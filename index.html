@@ -567,9 +567,15 @@
 
         let epIn = null;
         let epOut = null;
+        let epInPacketSize = 512;
         for (const ep of matchedIface.alt.endpoints) {
-          if (ep.direction === 'in' && ep.type === 'bulk') epIn = ep.endpointNumber;
-          if (ep.direction === 'out' && ep.type === 'bulk') epOut = ep.endpointNumber;
+          if (ep.direction === 'in' && ep.type === 'bulk') {
+            epIn = ep.endpointNumber;
+            epInPacketSize = ep.packetSize || 512;
+          }
+          if (ep.direction === 'out' && ep.type === 'bulk') {
+            epOut = ep.endpointNumber;
+          }
         }
 
         if (epIn === null || epOut === null) {
@@ -577,10 +583,17 @@
           throw new Error('Endpoint Bulk IN/OUT USB tidak valid.');
         }
 
+        // Bersihkan status halt/data-toggle pada endpoint USB (wajib untuk chipset Unisoc/Spreadtrum di WinUSB)
+        try {
+          await device.clearHalt('in', epIn);
+          await device.clearHalt('out', epOut);
+        } catch (_) {}
+
         this.device = device;
         this.interfaceNumber = matchedIface.number;
         this.epIn = epIn;
         this.epOut = epOut;
+        this.epInPacketSize = epInPacketSize;
         this.mode = detectedMode;
         this.adbAuthenticated = false;
 
@@ -718,10 +731,13 @@
       }
 
       async _readAdbPacket() {
-        const hdrRes = await this.device.transferIn(this.epIn, 24);
+        // Baca dengan ukuran kelipatan packetSize (512/1024) agar WinUSB Unisoc tidak melempar transfer error
+        const readSize = Math.max(this.epInPacketSize || 512, 512);
+        const hdrRes = await this.device.transferIn(this.epIn, readSize);
         if (!hdrRes.data || hdrRes.data.byteLength < 24) {
-          throw new Error('Header paket ADB tidak valid atau koneksi terputus.');
+          throw new Error('Header paket ADB tidak valid atau koneksi diambil alih adb.exe PC.');
         }
+        const rawBytes = new Uint8Array(hdrRes.data.buffer, hdrRes.data.byteOffset, hdrRes.data.byteLength);
         const dv = new DataView(hdrRes.data.buffer, hdrRes.data.byteOffset, 24);
         const cmd = String.fromCharCode(
           dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)
@@ -732,9 +748,15 @@
 
         let payload = new Uint8Array(0);
         if (len > 0) {
-          const dataRes = await this.device.transferIn(this.epIn, len);
-          if (dataRes.data) {
-            payload = new Uint8Array(dataRes.data.buffer, dataRes.data.byteOffset, dataRes.data.byteLength);
+          // Beberapa driver USB menggabungkan header 24-byte + payload dalam satu transferIn
+          if (rawBytes.length >= 24 + len) {
+            payload = rawBytes.slice(24, 24 + len);
+          } else {
+            const payloadReadSize = Math.ceil(len / readSize) * readSize;
+            const dataRes = await this.device.transferIn(this.epIn, payloadReadSize);
+            if (dataRes.data) {
+              payload = new Uint8Array(dataRes.data.buffer, dataRes.data.byteOffset, Math.min(len, dataRes.data.byteLength));
+            }
           }
         }
         return { cmd, arg0, arg1, payload };
@@ -1065,8 +1087,12 @@
         }
       } catch (err) {
         if (err.name !== 'NotFoundError') {
-          writeConsoleLog(`[ERROR] ${err.message}`, 'text-rose-400');
-          showToast(err.message, 'error');
+          const isTransferErr = /transferIn|transferOut|transfer error/i.test(err.message || '');
+          const hint = isTransferErr
+            ? ' (Pastikan adb.exe di Windows sudah dimatikan via "adb kill-server" & cabut-colok kabel USB)'
+            : '';
+          writeConsoleLog(`[ERROR] ${err.message}${hint}`, 'text-rose-400');
+          showToast(isTransferErr ? 'Transfer USB gagal! Jalankan "adb kill-server" di PC lalu cabut-colok kabel.' : err.message, 'error');
         }
       }
     }
