@@ -475,21 +475,28 @@
       <!-- TAB 3: INTERACTIVE TERMINAL CLI -->
       <section id="tabPanel-terminal" class="hidden">
         <div class="fluent-card rounded-2xl p-4 sm:p-5 flex flex-col h-[420px]">
-          <div class="flex items-center justify-between pb-3 mb-3 border-b border-slate-200/70 dark:border-white/10">
-            <div class="text-xs font-bold">Fastboot / ADB WebUSB Interactive Shell</div>
-            <div class="flex gap-1.5">
-              <button onclick="runQuickTerminalCmd('getvar:all')" class="px-2.5 py-1 rounded-lg bg-slate-200/70 dark:bg-white/10 hover:bg-rose-500/20 text-[11px] font-mono cursor-pointer">getvar:all</button>
-              <button onclick="runQuickTerminalCmd('getvar:current-slot')" class="px-2.5 py-1 rounded-lg bg-slate-200/70 dark:bg-white/10 hover:bg-rose-500/20 text-[11px] font-mono cursor-pointer">current-slot</button>
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-200/70 dark:border-white/10">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-bold">ADB &amp; Fastboot WebUSB Terminal</span>
+              <span id="terminalModeBadge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-500 border border-sky-500/30">AUTO (ADB / FASTBOOT)</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="runQuickTerminalCmd('adb devices')" class="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-300 hover:bg-sky-500/25 text-[11px] font-mono cursor-pointer">adb devices</button>
+              <button onclick="runQuickTerminalCmd('adb reboot fastboot')" class="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-300 hover:bg-sky-500/25 text-[11px] font-mono cursor-pointer">adb reboot fastboot</button>
+              <button onclick="runQuickTerminalCmd('adb reboot bootloader')" class="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-300 hover:bg-sky-500/25 text-[11px] font-mono cursor-pointer">adb reboot bootloader</button>
+              <button onclick="runQuickTerminalCmd('adb shell getprop ro.product.model')" class="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-300 hover:bg-sky-500/25 text-[11px] font-mono cursor-pointer">getprop model</button>
+              <button onclick="runQuickTerminalCmd('getvar:all')" class="px-2.5 py-1 rounded-lg bg-slate-200/70 dark:bg-white/10 hover:bg-rose-500/20 text-[11px] font-mono cursor-pointer">fb getvar:all</button>
+              <button onclick="clearTerminalOutput()" class="px-2.5 py-1 rounded-lg bg-slate-200/70 dark:bg-white/10 hover:bg-rose-500/20 text-[11px] cursor-pointer">Clear</button>
             </div>
           </div>
 
           <div id="terminalOutput" class="flex-1 font-mono text-xs overflow-y-auto space-y-1.5 text-slate-700 dark:text-slate-200 select-text pr-1">
-            <div class="text-slate-400">Ketik perintah fastboot mentah (contoh: <span class="text-rose-400">getvar:product</span>, <span class="text-rose-400">getvar:is-userspace</span>, <span class="text-rose-400">reboot-bootloader</span>) lalu tekan Enter.</div>
+            <div class="text-slate-400">Mendukung perintah <span class="text-sky-400">ADB</span> (<span class="text-sky-300">adb devices</span>, <span class="text-sky-300">adb reboot fastboot</span>, <span class="text-sky-300">adb reboot bootloader</span>, <span class="text-sky-300">adb shell &lt;cmd&gt;</span>) maupun <span class="text-rose-400">Fastboot</span> (<span class="text-rose-300">getvar:all</span>, <span class="text-rose-300">reboot-bootloader</span>).</div>
           </div>
 
           <form onsubmit="handleTerminalSubmit(event)" class="mt-3 pt-3 border-t border-slate-200/70 dark:border-white/10 flex items-center gap-2">
-            <span class="font-mono text-xs font-bold text-rose-500">fastboot&gt;</span>
-            <input type="text" id="terminalInput" placeholder="getvar:version-bootloader" class="flex-1 bg-transparent text-xs font-mono focus:outline-none">
+            <span id="terminalPromptLabel" class="font-mono text-xs font-bold text-sky-400">adb/fb&gt;</span>
+            <input type="text" id="terminalInput" placeholder="adb reboot fastboot  atau  adb shell getprop ro.build.version.release" class="flex-1 bg-transparent text-xs font-mono focus:outline-none">
             <button type="submit" class="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold cursor-pointer">Kirim</button>
           </form>
         </div>
@@ -924,60 +931,92 @@
         }
         return true;
       }
+
+      async runAdbService(serviceStr) {
+        if (!this.isConnected() || this.mode !== 'adb') {
+          throw new Error('Perangkat tidak berada dalam sesi WebUSB ADB.');
+        }
+
+        await this.authenticateAdb();
+
+        const localId = Math.floor(Math.random() * 10000) + 10;
+        const svcBytes = this.encoder.encode(`${serviceStr}\0`);
+        await this.device.transferOut(this.epOut, this._buildAdbPacket('OPEN', localId, 0, svcBytes));
+
+        let output = '';
+        let remoteId = null;
+
+        while (true) {
+          const pkt = await this._readAdbPacket();
+          if (pkt.cmd === 'OKAY') {
+            remoteId = pkt.arg0;
+          } else if (pkt.cmd === 'WRTE') {
+            remoteId = pkt.arg0;
+            if (pkt.payload && pkt.payload.byteLength > 0) {
+              output += this.decoder.decode(pkt.payload);
+            }
+            await this.device.transferOut(this.epOut, this._buildAdbPacket('OKAY', localId, remoteId));
+          } else if (pkt.cmd === 'CLSE') {
+            if (remoteId !== null) {
+              await this.device.transferOut(this.epOut, this._buildAdbPacket('CLSE', localId, remoteId)).catch(() => {});
+            }
+            break;
+          }
+        }
+        return output;
+      }
     }
 
     // =========================================================================
-    // 2. STATE APLIKASI & KONTROL UI
+    // 2. INISIALISASI STATE & VARIABEL GLOBAL
     // =========================================================================
     const usbClient = new WebUSBFastbootClient();
     const appState = {
       selectedFile: null,
+      isSparse: false,
       targetSlot: 'auto',
       isFlashing: false,
       abortController: null,
-      focus3D: false,
-      deviceInfo: {
-        mode: null,
-        product: '',
-        isUserspace: '',
-        currentSlot: '',
-        unlocked: '',
-        maxDownload: '',
-        serial: ''
-      }
+      focus3D: false
     };
 
+    // =========================================================================
+    // 3. KONTROL UI, TEMA, TAB & NOTIFIKASI
+    // =========================================================================
     function showToast(message, type = 'info') {
       const container = document.getElementById('toastContainer');
+      if (!container) return;
       const colors = {
         info: 'bg-slate-900/95 border-slate-700 text-slate-100',
-        success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
-        warning: 'bg-amber-950/95 border-amber-500/50 text-amber-200',
-        error: 'bg-rose-950/95 border-rose-500/50 text-rose-200'
+        success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200',
+        warning: 'bg-amber-950/95 border-amber-500/40 text-amber-200',
+        error: 'bg-rose-950/95 border-rose-500/40 text-rose-200'
       };
       const el = document.createElement('div');
-      el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-xs font-medium backdrop-blur-md transition-all duration-300 ${colors[type] || colors.info}`;
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl backdrop-blur-md text-xs font-medium transition-all ${colors[type] || colors.info}`;
       el.textContent = message;
       container.appendChild(el);
       setTimeout(() => {
         el.style.opacity = '0';
-        el.style.transform = 'translateY(8px)';
         setTimeout(() => el.remove(), 300);
-      }, 4200);
+      }, 3600);
     }
 
-    function writeConsoleLog(msg, colorClass = '') {
+    function writeConsoleLog(msg, colorClass = 'text-slate-300') {
       const box = document.getElementById('liveConsoleBox');
+      if (!box) return;
+      const now = new Date();
+      const ts = now.toTimeString().split(' ')[0];
       const line = document.createElement('div');
-      const time = new Date().toLocaleTimeString('id-ID', { hour12: false });
       line.className = colorClass;
-      line.textContent = `[${time}] ${msg}`;
+      line.textContent = `[${ts}] ${msg}`;
       box.appendChild(line);
       box.scrollTop = box.scrollHeight;
     }
 
     function clearConsoleLog() {
-      document.getElementById('liveConsoleBox').innerHTML = '';
+      const box = document.getElementById('liveConsoleBox');
+      if (box) box.innerHTML = '<div class="text-slate-400">[SYS] Konsol dibersihkan.</div>';
     }
 
     function toggleThemeMode() {
@@ -986,15 +1025,18 @@
 
     function toggle3DFocus() {
       appState.focus3D = !appState.focus3D;
-      const frame = document.getElementById('appFrame');
-      frame.style.opacity = appState.focus3D ? '0.18' : '1';
-      showToast(appState.focus3D ? 'Mode Fokus Latar 3D aktif' : 'Jendela utama dipulihkan', 'info');
+      const appFrame = document.getElementById('appFrame');
+      if (appFrame) {
+        appFrame.style.opacity = appState.focus3D ? '0.25' : '1';
+      }
+      showToast(appState.focus3D ? 'Mode Fokus 3D Aktif (Klik ikon lagi untuk kembali)' : 'Tampilan Normal dipulihkan', 'info');
     }
 
     function switchTab(tabName) {
-      ['flash', 'partitions', 'terminal'].forEach(name => {
+      ['flash', 'partitions', 'terminal'].forEach((name) => {
         const panel = document.getElementById(`tabPanel-${name}`);
         const btn = document.getElementById(`tabBtn-${name}`);
+        if (!panel || !btn) return;
         if (name === tabName) {
           panel.classList.remove('hidden');
           btn.className = 'tab-nav-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 text-white shadow-sm transition-all cursor-pointer';
@@ -1007,8 +1049,9 @@
 
     function selectTargetSlot(slot) {
       appState.targetSlot = slot;
-      ['auto', 'a', 'b'].forEach(s => {
+      ['auto', 'a', 'b'].forEach((s) => {
         const btn = document.getElementById(`slotBtn-${s}`);
+        if (!btn) return;
         if (s === slot) {
           btn.className = 'slot-btn py-2 px-3 rounded-xl text-xs font-semibold bg-rose-600 text-white border border-rose-500 transition-all cursor-pointer';
         } else {
@@ -1017,87 +1060,12 @@
       });
     }
 
-    function updateConnectionUI(connected, mode = null, label = '', codename = '') {
-      const pill = document.getElementById('connectionStatusPill');
-      const dot = document.getElementById('statusDot');
-      const statusLabel = document.getElementById('statusLabel');
-      const badge = document.getElementById('deviceCodenameBadge');
-      const btnText = document.getElementById('btnConnectText');
-
-      if (!connected) {
-        pill.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/25 transition-all';
-        dot.className = 'w-2 h-2 rounded-full bg-rose-500 animate-pulse';
-        statusLabel.textContent = 'Disconnected';
-        badge.classList.add('hidden');
-        btnText.textContent = 'Connect USB';
-        return;
-      }
-
-      btnText.textContent = 'Disconnect';
-      if (mode === 'adb') {
-        pill.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-sky-500/15 text-sky-600 dark:text-sky-300 border border-sky-500/30 transition-all';
-        dot.className = 'w-2 h-2 rounded-full bg-sky-400';
-        statusLabel.textContent = label || 'ADB Mode (Android)';
-      } else {
-        pill.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30 transition-all';
-        dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
-        statusLabel.textContent = label || 'Fastboot Mode';
-      }
-
-      if (codename) {
-        badge.textContent = codename;
-        badge.classList.remove('hidden');
-      } else {
-        badge.classList.add('hidden');
-      }
-    }
-
-    // =========================================================================
-    // 3. KONEKSI USB & MENU REBOOT
-    // =========================================================================
-    async function handleConnectUsbClick() {
-      if (usbClient.isConnected()) {
-        await usbClient.disconnect();
-        updateConnectionUI(false);
-        writeConsoleLog('[USB] Koneksi perangkat diputuskan.', 'text-slate-400');
-        return;
-      }
-
-      try {
-        const info = await usbClient.connect();
-        appState.deviceInfo.mode = info.mode;
-        appState.deviceInfo.serial = info.serialNumber;
-
-        if (info.mode === 'adb') {
-          updateConnectionUI(true, 'adb', 'ADB Mode (Authenticating...)', info.productName);
-          writeConsoleLog(`[ADB] Terhubung ke ${info.productName} (${info.serialNumber}), memverifikasi RSA Auth...`, 'text-sky-400');
-          await usbClient.authenticateAdb();
-          updateConnectionUI(true, 'adb', 'ADB Mode (Authorized)', info.productName);
-          writeConsoleLog(`[ADB] Otentikasi ADB berhasil! Gunakan menu Reboot untuk masuk ke Fastboot/Fastbootd.`, 'text-emerald-400');
-          showToast('ADB terotentikasi! Silakan pilih menu Reboot → Fastbootd / Bootloader.', 'success');
-        } else {
-          updateConnectionUI(true, 'fastboot', 'Bootloader Fastboot', info.productName);
-          writeConsoleLog(`[FASTBOOT] Terhubung ke ${info.productName} (${info.serialNumber})`, 'text-emerald-400');
-          await refreshDeviceVariables();
-        }
-      } catch (err) {
-        if (err.name !== 'NotFoundError') {
-          const isTransferErr = /transferIn|transferOut|transfer error/i.test(err.message || '');
-          const hint = isTransferErr
-            ? ' (Pastikan adb.exe di Windows sudah dimatikan via "adb kill-server" & cabut-colok kabel USB)'
-            : '';
-          writeConsoleLog(`[ERROR] ${err.message}${hint}`, 'text-rose-400');
-          showToast(isTransferErr ? 'Transfer USB gagal! Jalankan "adb kill-server" di PC lalu cabut-colok kabel.' : err.message, 'error');
-        }
-      }
-    }
-
     function toggleRebootDropdown() {
       const dd = document.getElementById('rebootDropdown');
-      dd.classList.toggle('hidden');
+      if (dd) dd.classList.toggle('hidden');
     }
 
-    document.addEventListener('click', (e) => {
+    window.addEventListener('click', (e) => {
       const wrapper = document.getElementById('rebootMenuWrapper');
       const dd = document.getElementById('rebootDropdown');
       if (wrapper && dd && !wrapper.contains(e.target)) {
@@ -1105,29 +1073,102 @@
       }
     });
 
-    async function triggerDeviceReboot(targetMode) {
-      document.getElementById('rebootDropdown').classList.add('hidden');
+    // =========================================================================
+    // 4. KONEKSI WEBUSB (ADB & FASTBOOT) SERTA MENU REBOOT
+    // =========================================================================
+    function updateConnectionUI(connected, info = {}) {
+      const pill = document.getElementById('connectionStatusPill');
+      const dot = document.getElementById('statusDot');
+      const label = document.getElementById('statusLabel');
+      const badge = document.getElementById('deviceCodenameBadge');
+      const btnText = document.getElementById('btnConnectText');
+      const btnConnect = document.getElementById('btnConnectUsb');
+
+      if (!connected) {
+        pill.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/25 transition-all';
+        dot.className = 'w-2 h-2 rounded-full bg-rose-500 animate-pulse';
+        label.textContent = 'Disconnected';
+        badge.classList.add('hidden');
+        btnText.textContent = 'Connect USB';
+        btnConnect.className = 'px-3.5 py-1.5 rounded-full text-xs font-semibold bg-rose-600 hover:bg-rose-500 active:scale-95 text-white shadow-sm shadow-rose-600/30 transition-all flex items-center gap-1.5 cursor-pointer';
+        return;
+      }
+
+      if (info.mode === 'adb') {
+        pill.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30 transition-all';
+        dot.className = 'w-2 h-2 rounded-full bg-sky-500';
+        label.textContent = 'ADB Mode';
+      } else {
+        pill.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 transition-all';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+        label.textContent = info.isUserspace ? 'Fastbootd Mode' : 'Bootloader Fastboot';
+      }
+
+      badge.textContent = info.productName || 'Android';
+      badge.classList.remove('hidden');
+      btnText.textContent = 'Disconnect';
+      btnConnect.className = 'px-3.5 py-1.5 rounded-full text-xs font-semibold bg-slate-700 hover:bg-slate-600 active:scale-95 text-white transition-all flex items-center gap-1.5 cursor-pointer';
+    }
+
+    async function handleConnectUsbClick() {
+      if (usbClient.isConnected()) {
+        await usbClient.disconnect();
+        updateConnectionUI(false);
+        writeConsoleLog('[USB] Koneksi perangkat diputuskan.', 'text-amber-400');
+        showToast('Perangkat diputuskan.', 'info');
+        return;
+      }
+
+      try {
+        const info = await usbClient.connect();
+        if (info.mode === 'adb') {
+          updateConnectionUI(true, info);
+          writeConsoleLog(`[ADB] Terhubung ke ${info.productName} (${info.serialNumber}). Siap digunakan di Terminal CLI atau menu Reboot.`, 'text-sky-400');
+          showToast(`Terhubung ke ${info.productName} (ADB Mode)`, 'success');
+        } else {
+          let isUserspace = false;
+          let productCode = info.productName;
+          try {
+            const pRes = await usbClient.sendCommand('getvar:product');
+            if (pRes.data) productCode = pRes.data;
+            const uRes = await usbClient.sendCommand('getvar:is-userspace');
+            isUserspace = (uRes.data || '').toLowerCase() === 'yes';
+          } catch (_) {}
+          updateConnectionUI(true, { ...info, productName: productCode, isUserspace });
+          writeConsoleLog(`[FASTBOOT] Terhubung ke ${productCode} (${isUserspace ? 'Fastbootd Userspace' : 'Bootloader'})`, 'text-emerald-400');
+          showToast(`Fastboot terhubung: ${productCode}`, 'success');
+        }
+      } catch (err) {
+        if (err && err.name === 'NotFoundError') return; // User menutup dialog pemilih USB
+        writeConsoleLog(`[USB ERROR] ${err.message}`, 'text-rose-400');
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function triggerDeviceReboot(target) {
+      const dd = document.getElementById('rebootDropdown');
+      if (dd) dd.classList.add('hidden');
 
       if (!usbClient.isConnected()) {
-        showToast('Hubungkan perangkat via tombol Connect USB terlebih dahulu.', 'warning');
+        showToast('Hubungkan perangkat USB terlebih dahulu!', 'warning');
         return;
       }
 
       try {
         if (usbClient.mode === 'adb') {
-          const adbArg = targetMode === 'system' ? '' : targetMode;
-          writeConsoleLog(`[ADB] Mengirim perintah adb reboot ${adbArg || 'system'}...`, 'text-sky-400');
-          await usbClient.sendAdbReboot(adbArg);
-          writeConsoleLog(`[ADB] Perintah reboot (${targetMode}) diterima perangkat. Klik Connect USB setelah masuk mode target.`, 'text-emerald-400');
-          showToast(`Perintah reboot ke ${targetMode} terkirim!`, 'success');
+          const adbTarget = target === 'system' ? '' : target;
+          writeConsoleLog(`[ADB] Mengirim perintah adb reboot ${adbTarget}...`, 'text-sky-400');
+          await usbClient.sendAdbReboot(adbTarget);
+          writeConsoleLog(`[ADB] Perintah reboot (${target}) terkirim. Klik "Connect USB" setelah HP masuk mode baru.`, 'text-emerald-400');
+          showToast(`Reboot ke ${target} dikirim!`, 'success');
           await usbClient.disconnect();
           updateConnectionUI(false);
-        } else if (usbClient.mode === 'fastboot') {
-          const fbCmd = targetMode === 'system' ? 'reboot' : `reboot-${targetMode}`;
-          writeConsoleLog(`[FASTBOOT] Eksekusi ${fbCmd}...`, 'text-amber-400');
+        } else {
+          const fbCmd = target === 'system' ? 'reboot' : `reboot-${target}`;
+          writeConsoleLog(`[FASTBOOT] Mengirim perintah fastboot ${fbCmd}...`, 'text-amber-400');
           await usbClient.sendCommand(fbCmd);
-          writeConsoleLog(`[FASTBOOT] Perangkat sedang reboot ke ${targetMode}.`, 'text-emerald-400');
-          showToast(`Perangkat reboot ke ${targetMode}`, 'success');
+          writeConsoleLog(`[FASTBOOT] Perangkat sedang reboot ke ${target}.`, 'text-emerald-400');
+          showToast(`Reboot ke ${target} berhasil!`, 'success');
           await usbClient.disconnect();
           updateConnectionUI(false);
         }
@@ -1139,91 +1180,54 @@
 
     async function refreshDeviceVariables() {
       if (!usbClient.isConnected() || usbClient.mode !== 'fastboot') {
-        showToast('Perangkat harus terhubung dalam mode Fastboot untuk membaca variabel.', 'warning');
+        showToast('Hubungkan perangkat dalam mode Fastboot / Fastbootd terlebih dahulu.', 'warning');
         return;
       }
 
-      const readVar = async (name) => {
+      const readVar = async (key) => {
         try {
-          const res = await usbClient.sendCommand(`getvar:${name}`);
-          return res.data || '-';
+          const r = await usbClient.sendCommand(`getvar:${key}`);
+          return r.data || '-';
         } catch (_) {
           return '-';
         }
       };
 
-      const product = await readVar('product');
-      const isUserspace = await readVar('is-userspace');
-      const currentSlot = await readVar('current-slot');
-      const unlocked = await readVar('unlocked');
-      const maxDownload = await readVar('max-download-size');
-
-      appState.deviceInfo = {
-        ...appState.deviceInfo,
-        product,
-        isUserspace,
-        currentSlot,
-        unlocked,
-        maxDownload
-      };
-
-      document.getElementById('varProduct').textContent = product;
-      document.getElementById('varUserspace').textContent = isUserspace === 'yes' ? 'yes (Fastbootd)' : `${isUserspace} (Bootloader)`;
-      document.getElementById('varCurrentSlot').textContent = currentSlot;
-      document.getElementById('varUnlocked').textContent = unlocked;
-      document.getElementById('varMaxDownload').textContent = maxDownload;
-      document.getElementById('varSerial').textContent = appState.deviceInfo.serial || '-';
-
-      const modeLabel = isUserspace === 'yes' ? 'Fastbootd Mode' : 'Bootloader Fastboot';
-      updateConnectionUI(true, 'fastboot', modeLabel, product !== '-' ? product : '');
-      writeConsoleLog(`[INFO] Device: ${product} | Userspace: ${isUserspace} | Slot: ${currentSlot} | Unlocked: ${unlocked}`, 'text-emerald-400');
+      document.getElementById('varSerial').textContent = usbClient.device.serialNumber || '-';
+      document.getElementById('varProduct').textContent = await readVar('product');
+      document.getElementById('varUserspace').textContent = await readVar('is-userspace');
+      document.getElementById('varCurrentSlot').textContent = await readVar('current-slot');
+      document.getElementById('varUnlocked').textContent = await readVar('unlocked');
+      document.getElementById('varMaxDownload').textContent = await readVar('max-download-size');
+      showToast('Variabel perangkat berhasil dibaca!', 'success');
     }
 
     // =========================================================================
-    // 4. PEMROSESAN BERKAS GSI (.IMG) & VALIDASI HEADER
+    // 5. VALIDASI BERKAS .IMG & PROSES FLASHING REALTIME
     // =========================================================================
-    const dropzone = document.getElementById('gsiDropzone');
-    dropzone.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      dropzone.classList.add('drag-active', 'border-rose-500');
-    });
-    dropzone.addEventListener('dragleave', () => {
-      dropzone.classList.remove('drag-active', 'border-rose-500');
-    });
-    dropzone.addEventListener('drop', (e) => {
-      e.preventDefault();
-      dropzone.classList.remove('drag-active', 'border-rose-500');
-      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-        processSelectedBrowserFile(e.dataTransfer.files[0]);
-      }
-    });
-
-    function handleFileInputChange(e) {
-      if (e.target.files && e.target.files[0]) {
-        processSelectedBrowserFile(e.target.files[0]);
-      }
+    async function handleFileInputChange(e) {
+      const file = e.target.files && e.target.files[0];
+      if (file) await processSelectedGsiFile(file);
     }
 
-    async function processSelectedBrowserFile(file) {
-      if (file.name.toLowerCase().endsWith('.xz') || file.name.toLowerCase().endsWith('.zip')) {
-        showToast('Ekstrak arsip .xz / .zip terlebih dahulu hingga menjadi file .img mentah.', 'warning');
-        return;
-      }
-
+    async function processSelectedGsiFile(file) {
       appState.selectedFile = file;
-      const sizeGB = (file.size / (1024 * 1024 * 1024)).toFixed(2);
+      const card = document.getElementById('selectedFileCard');
+      const nameEl = document.getElementById('selectedFileName');
+      const metaEl = document.getElementById('selectedFileMeta');
 
-      // Baca 4 byte pertama untuk mendeteksi Android Sparse Magic (0xED26FF3A)
-      const headerSlice = await file.slice(0, 16).arrayBuffer();
-      const dv = new DataView(headerSlice);
-      const magic = dv.byteLength >= 4 ? dv.getUint32(0, true) : 0;
-      const imgType = magic === 0xED26FF3A ? 'Android Sparse Image' : 'Raw System Image';
+      card.classList.remove('hidden');
+      nameEl.textContent = file.name;
 
-      document.getElementById('selectedFileCard').classList.remove('hidden');
-      document.getElementById('selectedFileName').textContent = file.name;
-      document.getElementById('selectedFileMeta').textContent = `${sizeGB} GB • ${imgType}`;
+      const sizeGB = (file.size / (1024 ** 3)).toFixed(2);
+      // Cek magic header 4 byte pertama (0xED26FF3A = Android Sparse Image)
+      const headerBuf = await file.slice(0, 4).arrayBuffer();
+      const magic = new DataView(headerBuf).getUint32(0, true);
+      const isSparse = magic === 0xed26ff3a;
+      appState.isSparse = isSparse;
 
-      writeConsoleLog(`[FILE] Dimuat: ${file.name} (${sizeGB} GB | ${imgType})`, 'text-rose-400');
+      metaEl.textContent = `${sizeGB} GB • ${isSparse ? 'Android Sparse Image (0xED26FF3A)' : 'Raw System Image'}`;
+      writeConsoleLog(`[FILE] Berkas dimuat: ${file.name} (${sizeGB} GB, ${isSparse ? 'Sparse' : 'Raw'})`, 'text-emerald-400');
       showToast(`Berkas GSI siap: ${file.name}`, 'success');
     }
 
@@ -1233,35 +1237,29 @@
       document.getElementById('selectedFileCard').classList.add('hidden');
     }
 
-    // =========================================================================
-    // 5. EKSEKUSI REALTIME FLASHING GSI
-    // =========================================================================
-    function setProgressUI(percent, stageText, speedMBs = null, etaSec = null) {
-      const clamped = Math.min(100, Math.max(0, Math.round(percent)));
+    function updateFlashProgressUI(percent, stageText, speedMBs = 0, etaSec = null) {
+      const clamped = Math.max(0, Math.min(100, Math.round(percent)));
       document.getElementById('progressPercentText').textContent = `${clamped}%`;
       document.getElementById('progressStageText').textContent = stageText;
       const fill = document.getElementById('progressBarFill');
       fill.style.width = `${clamped}%`;
       fill.style.setProperty('--bg-pan', `${clamped}%`);
-
-      if (speedMBs !== null) {
-        document.getElementById('transferSpeedText').textContent = `Speed: ${speedMBs.toFixed(1)} MB/s`;
-      }
-      if (etaSec !== null) {
-        const mins = Math.floor(etaSec / 60);
-        const secs = etaSec % 60;
-        document.getElementById('transferEtaText').textContent = `ETA: ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      document.getElementById('transferSpeedText').textContent = `Speed: ${speedMBs.toFixed(1)} MB/s`;
+      if (etaSec === null) {
+        document.getElementById('transferEtaText').textContent = 'ETA: --:--';
+      } else {
+        const m = String(Math.floor(etaSec / 60)).padStart(2, '0');
+        const s = String(etaSec % 60).padStart(2, '0');
+        document.getElementById('transferEtaText').textContent = `ETA: ${m}:${s}`;
       }
     }
 
     async function startRealtimeFlashing() {
       if (appState.isFlashing) return;
-
       if (!usbClient.isConnected() || usbClient.mode !== 'fastboot') {
-        showToast('Hubungkan perangkat dalam mode Fastboot / Fastbootd terlebih dahulu!', 'error');
+        showToast('Hubungkan perangkat dalam mode Fastboot / Fastbootd terlebih dahulu!', 'warning');
         return;
       }
-
       if (!appState.selectedFile) {
         showToast('Pilih berkas system GSI (.img) terlebih dahulu!', 'warning');
         return;
@@ -1269,110 +1267,109 @@
 
       appState.isFlashing = true;
       appState.abortController = new AbortController();
-      const signal = appState.abortController.signal;
 
-      document.getElementById('btnStartFlashing').disabled = true;
-      document.getElementById('btnStartFlashLabel').textContent = 'FLASHING SEDANG BERJALAN...';
-      document.getElementById('btnAbortFlashing').classList.remove('hidden');
+      const btnStart = document.getElementById('btnStartFlashing');
+      const btnAbort = document.getElementById('btnAbortFlashing');
+      btnStart.disabled = true;
+      btnAbort.classList.remove('hidden');
 
-      const optDisableVbmeta = document.getElementById('optDisableVbmeta').checked;
       const optDeleteProduct = document.getElementById('optDeleteProduct').checked;
       const optWipeData = document.getElementById('optWipeData').checked;
       const optAutoReboot = document.getElementById('optAutoReboot').checked;
 
       try {
-        // Tahap 1: Tentukan slot aktif
-        setProgressUI(4, 'Memeriksa slot aktif perangkat...');
-        let activeSlot = appState.targetSlot;
-        if (activeSlot === 'auto') {
-          const slotRes = await usbClient.sendCommand('getvar:current-slot').catch(() => ({ data: '' }));
-          activeSlot = (slotRes.data || '').replace(/[^ab]/g, '');
-        }
-        const suffix = activeSlot ? `_${activeSlot}` : '';
-        writeConsoleLog(`[FLASH] Target partisi: system${suffix}`, 'text-amber-300');
-
-        // Tahap 2: Disable AVB vbmeta jika dicentang
-        if (optDisableVbmeta) {
-          setProgressUI(10, `Mem-patch vbmeta${suffix} (disable verity & verification)...`);
-          writeConsoleLog(`[FLASH] Membuat header AVB0 kosong untuk vbmeta${suffix}...`, 'text-slate-300');
-          const vbmetaBuf = new Uint8Array(256);
-          vbmetaBuf.set([0x41, 0x56, 0x42, 0x30, 0x00, 0x00, 0x00, 0x01], 0); // Magic AVB0 v1
-          vbmetaBuf[123] = 0x03; // FLAGS: DISABLE_VERITY | DISABLE_VERIFICATION
-          await usbClient.streamRawData(vbmetaBuf, null, signal);
-          await usbClient.sendCommand(`flash:vbmeta${suffix}`);
-          writeConsoleLog(`[OKAY] vbmeta${suffix} berhasil di-patch.`, 'text-emerald-400');
-        }
-
-        // Tahap 3: Hapus partisi logis product jika dicentang (untuk ruang super)
-        if (optDeleteProduct) {
-          setProgressUI(16, `Menghapus partisi logis product${suffix} (jika ada)...`);
+        updateFlashProgressUI(5, 'Mempersiapkan partisi target...');
+        let slotSuffix = '';
+        if (appState.targetSlot === 'a') slotSuffix = '_a';
+        else if (appState.targetSlot === 'b') slotSuffix = '_b';
+        else {
           try {
-            await usbClient.sendCommand(`delete-logical-partition:product${suffix}`);
-            writeConsoleLog(`[OKAY] Partisi logis product${suffix} dihapus.`, 'text-emerald-400');
+            const sRes = await usbClient.sendCommand('getvar:current-slot');
+            if (sRes.data === 'a' || sRes.data === 'b') slotSuffix = `_${sRes.data}`;
+          } catch (_) {}
+        }
+
+        const targetPartition = `system${slotSuffix}`;
+        writeConsoleLog(`[FLASH] Memulai flashing ke partisi ${targetPartition}...`, 'text-rose-400');
+
+        if (optDeleteProduct) {
+          updateFlashProgressUI(10, `Menghapus partisi logis product${slotSuffix}...`);
+          try {
+            await usbClient.sendCommand(`delete-logical-partition:product${slotSuffix}`);
+            writeConsoleLog(`[OKAY] delete-logical-partition:product${slotSuffix}`, 'text-emerald-400');
           } catch (e) {
-            writeConsoleLog(`[SKIP] delete-logical-partition:product${suffix}: ${e.message}`, 'text-slate-400');
+            writeConsoleLog(`[SKIP] delete-logical-partition:product${slotSuffix} (${e.message})`, 'text-slate-400');
           }
         }
 
-        // Tahap 4: Streaming berkas GSI ke perangkat (18% -> 88%)
-        setProgressUI(18, `Mengirim berkas ${appState.selectedFile.name} ke buffer perangkat...`);
-        writeConsoleLog(`[STREAM] Memulai transfer ${appState.selectedFile.name}...`, 'text-rose-400');
-
+        updateFlashProgressUI(15, `Mengirim image ke buffer perangkat (${appState.selectedFile.name})...`);
         await usbClient.streamRawData(
           appState.selectedFile,
           ({ offset, totalSize, speedMBs, etaSec }) => {
-            const pct = 18 + (offset / totalSize) * 70;
-            setProgressUI(pct, `Mengirim data GSI (${(offset / (1024 * 1024)).toFixed(0)} / ${(totalSize / (1024 * 1024)).toFixed(0)} MB)...`, speedMBs, etaSec);
+            const pct = 15 + (offset / totalSize) * 70;
+            updateFlashProgressUI(pct, `Mengirim data ke ${targetPartition}...`, speedMBs, etaSec);
           },
-          signal
+          appState.abortController.signal
         );
 
-        // Tahap 5: Menulis ke partisi system (88% -> 95%)
-        setProgressUI(90, `Menulis image ke partisi system${suffix}...`);
-        writeConsoleLog(`[FLASH] Menjalankan flash:system${suffix}...`, 'text-amber-300');
-        await usbClient.sendCommand(`flash:system${suffix}`);
-        writeConsoleLog(`[OKAY] Partisi system${suffix} selesai ditulis!`, 'text-emerald-400');
-
-        // Tahap 6: Set Active Slot & Wipe Userdata jika dipilih
-        if (activeSlot) {
-          await usbClient.sendCommand(`set_active:${activeSlot}`).catch(() => {});
-        }
+        updateFlashProgressUI(88, `Menulis image ke partisi ${targetPartition}...`);
+        writeConsoleLog(`[FLASH] Menjalankan flash:${targetPartition}...`, 'text-amber-300');
+        await usbClient.sendCommand(`flash:${targetPartition}`);
+        writeConsoleLog(`[OKAY] Partisi ${targetPartition} berhasil di-flash!`, 'text-emerald-400');
 
         if (optWipeData) {
-          setProgressUI(95, 'Menghapus partisi userdata...');
-          writeConsoleLog('[FLASH] Menjalankan erase:userdata...', 'text-amber-300');
+          updateFlashProgressUI(94, 'Menghapus userdata (Factory Reset)...');
           await usbClient.sendCommand('erase:userdata');
-          writeConsoleLog('[OKAY] Userdata berhasil dibersihkan.', 'text-emerald-400');
+          writeConsoleLog('[OKAY] erase:userdata selesai.', 'text-emerald-400');
         }
 
-        setProgressUI(100, 'Flashing GSI selesai dengan sukses!', 0, 0);
+        updateFlashProgressUI(100, 'Flashing GSI selesai!');
         showToast('Flashing GSI berhasil diselesaikan!', 'success');
 
         if (optAutoReboot) {
-          writeConsoleLog('[REBOOT] Reboot otomatis ke sistem dalam 2 detik...', 'text-emerald-400');
-          setTimeout(() => triggerDeviceReboot('system'), 2000);
+          writeConsoleLog('[REBOOT] Me-reboot perangkat ke sistem...', 'text-sky-400');
+          await usbClient.sendCommand('reboot');
+          await usbClient.disconnect();
+          updateConnectionUI(false);
         }
       } catch (err) {
-        writeConsoleLog(`[FAILED] ${err.message}`, 'text-rose-400');
-        setProgressUI(0, `Gagal: ${err.message}`, 0, 0);
-        showToast(`Flashing gagal: ${err.message}`, 'error');
+        writeConsoleLog(`[FLASH ERROR] ${err.message}`, 'text-rose-400');
+        showToast(`Gagal: ${err.message}`, 'error');
+        updateFlashProgressUI(0, `Gagal: ${err.message}`);
       } finally {
         appState.isFlashing = false;
-        document.getElementById('btnStartFlashing').disabled = false;
-        document.getElementById('btnStartFlashLabel').textContent = 'START FLASHING GSI';
-        document.getElementById('btnAbortFlashing').classList.add('hidden');
+        btnStart.disabled = false;
+        btnAbort.classList.add('hidden');
       }
     }
 
     function abortFlashing() {
       if (appState.abortController) {
         appState.abortController.abort();
-        writeConsoleLog('[ABORT] Sinyal pembatalan dikirim...', 'text-amber-400');
+        writeConsoleLog('[ABORT] Membatalkan proses flashing...', 'text-amber-400');
       }
     }
 
+    // Drag & Drop pada Dropzone
+    const dropzoneEl = document.getElementById('gsiDropzone');
+    if (dropzoneEl) {
+      dropzoneEl.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropzoneEl.classList.add('drag-active');
+      });
+      dropzoneEl.addEventListener('dragleave', () => {
+        dropzoneEl.classList.remove('drag-active');
+      });
+      dropzoneEl.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        dropzoneEl.classList.remove('drag-active');
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) await processSelectedGsiFile(file);
+      });
+    }
+
     // =========================================================================
-    // 6. TERMINAL CLI INTERAKTIF
+    // 6. TERMINAL CLI INTERAKTIF (ADB & FASTBOOT)
     // =========================================================================
     function appendTerminalLine(text, cls = 'text-slate-200') {
       const out = document.getElementById('terminalOutput');
@@ -1381,6 +1378,10 @@
       div.textContent = text;
       out.appendChild(div);
       out.scrollTop = out.scrollHeight;
+    }
+
+    function clearTerminalOutput() {
+      document.getElementById('terminalOutput').innerHTML = '';
     }
 
     async function runQuickTerminalCmd(cmd) {
@@ -1397,15 +1398,78 @@
       await executeTerminalCommand(cmd);
     }
 
-    async function executeTerminalCommand(cmd) {
-      appendTerminalLine(`fastboot> ${cmd}`, 'text-rose-400 font-semibold');
-      if (!usbClient.isConnected() || usbClient.mode !== 'fastboot') {
-        appendTerminalLine('ERROR: Perangkat tidak terhubung dalam mode WebUSB Fastboot.', 'text-amber-400');
+    async function executeTerminalCommand(rawCmd) {
+      const normalized = rawCmd.trim();
+      const lower = normalized.toLowerCase();
+      const isAdbSyntax = lower === 'adb' || lower.startsWith('adb ') || lower.startsWith('shell:') || usbClient.mode === 'adb';
+
+      appendTerminalLine(`${isAdbSyntax ? 'adb>' : 'fastboot>'} ${normalized}`, isAdbSyntax ? 'text-sky-400 font-semibold' : 'text-rose-400 font-semibold');
+
+      // Perintah lokal pengecekan status ADB
+      if (lower === 'adb devices') {
+        if (usbClient.isConnected() && usbClient.mode === 'adb') {
+          appendTerminalLine(`List of devices attached\n${usbClient.device.serialNumber || 'USB-DEVICE'}\t${usbClient.adbAuthenticated ? 'device' : 'unauthorized'} (${usbClient.device.productName || 'Android'})`, 'text-emerald-400 whitespace-pre-line');
+        } else {
+          appendTerminalLine('List of devices attached\n(Tidak ada perangkat ADB terhubung via WebUSB — klik tombol Connect USB di atas)', 'text-amber-400 whitespace-pre-line');
+        }
         return;
       }
 
+      if (lower === 'fastboot devices') {
+        if (usbClient.isConnected() && usbClient.mode === 'fastboot') {
+          appendTerminalLine(`${usbClient.device.serialNumber || 'USB-DEVICE'}\tfastboot`, 'text-emerald-400');
+        } else {
+          appendTerminalLine('(Tidak ada perangkat Fastboot terhubung via WebUSB)', 'text-amber-400');
+        }
+        return;
+      }
+
+      if (!usbClient.isConnected()) {
+        appendTerminalLine('ERROR: Belum ada perangkat terhubung. Klik "Connect USB" di bilah atas terlebih dahulu.', 'text-amber-400');
+        return;
+      }
+
+      // Jalur eksekusi ADB
+      if (usbClient.mode === 'adb') {
+        try {
+          let adbCmd = normalized.replace(/^adb\s+/i, '').trim();
+
+          if (adbCmd === 'get-state') {
+            await usbClient.authenticateAdb();
+            appendTerminalLine('device', 'text-emerald-400');
+            return;
+          }
+
+          if (adbCmd === 'reboot' || adbCmd.startsWith('reboot ')) {
+            const target = adbCmd === 'reboot' ? '' : adbCmd.slice(7).trim();
+            appendTerminalLine(`Mengirim ADB reboot${target ? ' ' + target : ''}...`, 'text-sky-300');
+            await usbClient.sendAdbReboot(target);
+            appendTerminalLine(`OKAY: Perintah reboot (${target || 'system'}) terkirim. Klik Connect USB setelah perangkat masuk mode baru.`, 'text-emerald-400');
+            await usbClient.disconnect();
+            updateConnectionUI(false);
+            return;
+          }
+
+          // Perintah shell (contoh: "adb shell getprop ro.product.model" atau "shell:ls")
+          let serviceStr = adbCmd;
+          if (adbCmd.toLowerCase().startsWith('shell ')) {
+            serviceStr = `shell:${adbCmd.slice(6).trim()}`;
+          } else if (!adbCmd.includes(':')) {
+            serviceStr = `shell:${adbCmd}`;
+          }
+
+          const out = await usbClient.runAdbService(serviceStr);
+          appendTerminalLine(out.trim() || '(Selesai tanpa output)', 'text-emerald-300 whitespace-pre-wrap');
+        } catch (err) {
+          appendTerminalLine(`ADB ERROR: ${err.message}`, 'text-rose-400');
+        }
+        return;
+      }
+
+      // Jalur eksekusi Fastboot
       try {
-        const res = await usbClient.sendCommand(cmd);
+        const fbCmd = normalized.replace(/^fastboot\s+/i, '').trim();
+        const res = await usbClient.sendCommand(fbCmd);
         if (res.info && res.info.length) {
           res.info.forEach(i => appendTerminalLine(`(bootloader) ${i}`, 'text-slate-300'));
         }
