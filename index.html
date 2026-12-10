@@ -582,6 +582,7 @@
         this.epIn = epIn;
         this.epOut = epOut;
         this.mode = detectedMode;
+        this.adbAuthenticated = false;
 
         return {
           mode: detectedMode,
@@ -604,6 +605,7 @@
         this.epIn = null;
         this.epOut = null;
         this.mode = null;
+        this.adbAuthenticated = false;
       }
 
       async sendCommand(cmdStr) {
@@ -692,146 +694,169 @@
         }
       }
 
-      async sendAdbReboot(target = '') {
+      _buildAdbPacket(cmdStr, arg0, arg1, dataBytes = new Uint8Array(0)) {
+        const cmd = (cmdStr.charCodeAt(0)) |
+                    (cmdStr.charCodeAt(1) << 8) |
+                    (cmdStr.charCodeAt(2) << 16) |
+                    (cmdStr.charCodeAt(3) << 24);
+        let checksum = 0;
+        for (let i = 0; i < dataBytes.length; i++) checksum = (checksum + dataBytes[i]) >>> 0;
+
+        const header = new ArrayBuffer(24);
+        const view = new DataView(header);
+        view.setUint32(0, cmd >>> 0, true);
+        view.setUint32(4, arg0 >>> 0, true);
+        view.setUint32(8, arg1 >>> 0, true);
+        view.setUint32(12, dataBytes.length >>> 0, true);
+        view.setUint32(16, checksum >>> 0, true);
+        view.setUint32(20, (~cmd) >>> 0, true);
+
+        const full = new Uint8Array(24 + dataBytes.length);
+        full.set(new Uint8Array(header), 0);
+        if (dataBytes.length > 0) full.set(dataBytes, 24);
+        return full;
+      }
+
+      async _readAdbPacket() {
+        const hdrRes = await this.device.transferIn(this.epIn, 24);
+        if (!hdrRes.data || hdrRes.data.byteLength < 24) {
+          throw new Error('Header paket ADB tidak valid atau koneksi terputus.');
+        }
+        const dv = new DataView(hdrRes.data.buffer, hdrRes.data.byteOffset, 24);
+        const cmd = String.fromCharCode(
+          dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)
+        );
+        const arg0 = dv.getUint32(4, true);
+        const arg1 = dv.getUint32(8, true);
+        const len = dv.getUint32(12, true);
+
+        let payload = new Uint8Array(0);
+        if (len > 0) {
+          const dataRes = await this.device.transferIn(this.epIn, len);
+          if (dataRes.data) {
+            payload = new Uint8Array(dataRes.data.buffer, dataRes.data.byteOffset, dataRes.data.byteLength);
+          }
+        }
+        return { cmd, arg0, arg1, payload };
+      }
+
+      async _getOrCreateAdbRsaKey() {
+        const STORAGE_KEY = 'gsi_flasher_adb_rsa_jwk_v1';
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const jwk = JSON.parse(saved);
+          const privKey = await crypto.subtle.importKey(
+            'jwk', jwk.priv,
+            { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-1' },
+            true, ['sign']
+          );
+          return { privKey, pubKeyB64: jwk.pubB64 };
+        }
+
+        const keyPair = await crypto.subtle.generateKey(
+          {
+            name: 'RSASSA-PKCS1-v1_5',
+            modulusLength: 2048,
+            publicExponent: new Uint8Array([0x01, 0x00, 0x01]),
+            hash: 'SHA-1'
+          },
+          true,
+          ['sign', 'verify']
+        );
+
+        const pubJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey);
+        const b64UrlToBytes = (str) => {
+          const b64 = str.replace(/-/g, '+').replace(/_/g, '/') + '=='.slice(0, (4 - str.length % 4) % 4);
+          const bin = atob(b64);
+          const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          return arr;
+        };
+        const modBytes = b64UrlToBytes(pubJwk.n);
+        const structBuf = new ArrayBuffer(524);
+        const structDv = new DataView(structBuf);
+        const structU8 = new Uint8Array(structBuf);
+        structDv.setUint32(0, 64, true);
+        structDv.setUint32(4, 0, true);
+        for (let i = 0; i < 256; i++) {
+          structU8[8 + i] = modBytes[255 - i];
+        }
+        structDv.setUint32(520, 65537, true);
+
+        let binStr = '';
+        for (let i = 0; i < structU8.length; i++) binStr += String.fromCharCode(structU8[i]);
+        const pubKeyB64 = btoa(binStr) + ' gsiflasher@webusb\0';
+
+        const privJwk = await crypto.subtle.exportKey('jwk', keyPair.privateKey);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ priv: privJwk, pubB64: pubKeyB64 }));
+        return { privKey: keyPair.privateKey, pubKeyB64 };
+      }
+
+      async authenticateAdb() {
         if (!this.isConnected() || this.mode !== 'adb') {
           throw new Error('Perangkat tidak berada dalam sesi WebUSB ADB.');
         }
+        if (this.adbAuthenticated) return true;
 
-        const buildAdbPacket = (cmdStr, arg0, arg1, dataBytes = new Uint8Array(0)) => {
-          const cmd = (cmdStr.charCodeAt(0)) |
-                      (cmdStr.charCodeAt(1) << 8) |
-                      (cmdStr.charCodeAt(2) << 16) |
-                      (cmdStr.charCodeAt(3) << 24);
-          let checksum = 0;
-          for (let i = 0; i < dataBytes.length; i++) checksum = (checksum + dataBytes[i]) >>> 0;
-
-          const header = new ArrayBuffer(24);
-          const view = new DataView(header);
-          view.setUint32(0, cmd >>> 0, true);
-          view.setUint32(4, arg0 >>> 0, true);
-          view.setUint32(8, arg1 >>> 0, true);
-          view.setUint32(12, dataBytes.length >>> 0, true);
-          view.setUint32(16, checksum >>> 0, true);
-          view.setUint32(20, (~cmd) >>> 0, true);
-
-          const full = new Uint8Array(24 + dataBytes.length);
-          full.set(new Uint8Array(header), 0);
-          if (dataBytes.length > 0) full.set(dataBytes, 24);
-          return full;
-        };
-
-        const readAdbPacket = async () => {
-          const hdrRes = await this.device.transferIn(this.epIn, 24);
-          if (!hdrRes.data || hdrRes.data.byteLength < 24) {
-            throw new Error('Header paket ADB tidak valid atau koneksi terputus.');
-          }
-          const dv = new DataView(hdrRes.data.buffer, hdrRes.data.byteOffset, 24);
-          const cmd = String.fromCharCode(
-            dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)
-          );
-          const arg0 = dv.getUint32(4, true);
-          const arg1 = dv.getUint32(8, true);
-          const len = dv.getUint32(12, true);
-
-          let payload = new Uint8Array(0);
-          if (len > 0) {
-            const dataRes = await this.device.transferIn(this.epIn, len);
-            if (dataRes.data) {
-              payload = new Uint8Array(dataRes.data.buffer, dataRes.data.byteOffset, dataRes.data.byteLength);
-            }
-          }
-          return { cmd, arg0, arg1, payload };
-        };
-
-        const getOrCreateAdbRsaKey = async () => {
-          const STORAGE_KEY = 'gsi_flasher_adb_rsa_jwk_v1';
-          const saved = localStorage.getItem(STORAGE_KEY);
-          if (saved) {
-            const jwk = JSON.parse(saved);
-            const privKey = await crypto.subtle.importKey(
-              'jwk', jwk.priv,
-              { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-1' },
-              true, ['sign']
-            );
-            return { privKey, pubKeyB64: jwk.pubB64 };
-          }
-
-          const keyPair = await crypto.subtle.generateKey(
-            {
-              name: 'RSASSA-PKCS1-v1_5',
-              modulusLength: 2048,
-              publicExponent: new Uint8Array([0x01, 0x00, 0x01]),
-              hash: 'SHA-1'
-            },
-            true,
-            ['sign', 'verify']
-          );
-
-          const pubJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey);
-          const b64UrlToBytes = (str) => {
-            const b64 = str.replace(/-/g, '+').replace(/_/g, '/') + '=='.slice(0, (4 - str.length % 4) % 4);
-            const bin = atob(b64);
-            const arr = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-            return arr;
-          };
-          const modBytes = b64UrlToBytes(pubJwk.n);
-          const structBuf = new ArrayBuffer(524);
-          const structDv = new DataView(structBuf);
-          const structU8 = new Uint8Array(structBuf);
-          structDv.setUint32(0, 64, true);
-          structDv.setUint32(4, 0, true);
-          for (let i = 0; i < 256; i++) {
-            structU8[8 + i] = modBytes[255 - i];
-          }
-          structDv.setUint32(520, 65537, true);
-
-          let binStr = '';
-          for (let i = 0; i < structU8.length; i++) binStr += String.fromCharCode(structU8[i]);
-          const pubKeyB64 = btoa(binStr) + ' gsiflasher@webusb\0';
-
-          const privJwk = await crypto.subtle.exportKey('jwk', keyPair.privateKey);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify({ priv: privJwk, pubB64: pubKeyB64 }));
-          return { privKey: keyPair.privateKey, pubKeyB64 };
-        };
-
-        // 1. Handshake CNXN
         const banner = this.encoder.encode('host::features=shell_v2,cmd\0');
-        await this.device.transferOut(this.epOut, buildAdbPacket('CNXN', 0x01000001, 4096, banner));
+        await this.device.transferOut(this.epOut, this._buildAdbPacket('CNXN', 0x01000001, 4096, banner));
 
-        // 2. Tangani AUTH RSA sampai perangkat membalas CNXN
         let triedSignature = false;
-        let connectedAck = false;
-        while (!connectedAck) {
-          const pkt = await readAdbPacket();
+        while (!this.adbAuthenticated) {
+          const pkt = await this._readAdbPacket();
           if (pkt.cmd === 'CNXN') {
-            connectedAck = true;
+            this.adbAuthenticated = true;
+            return true;
           } else if (pkt.cmd === 'AUTH' && pkt.arg0 === 1) {
-            const { privKey, pubKeyB64 } = await getOrCreateAdbRsaKey();
+            const { privKey, pubKeyB64 } = await this._getOrCreateAdbRsaKey();
             if (!triedSignature) {
               triedSignature = true;
               const sigBuf = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privKey, pkt.payload);
-              await this.device.transferOut(this.epOut, buildAdbPacket('AUTH', 2, 0, new Uint8Array(sigBuf)));
+              await this.device.transferOut(this.epOut, this._buildAdbPacket('AUTH', 2, 0, new Uint8Array(sigBuf)));
             } else {
               writeConsoleLog('[ADB] Periksa layar HP Anda & tekan "Izinkan / Allow USB Debugging"!', 'text-amber-400');
               showToast('Tekan "Allow / Izinkan USB Debugging" di layar HP Anda!', 'warning');
-              await this.device.transferOut(this.epOut, buildAdbPacket('AUTH', 3, 0, this.encoder.encode(pubKeyB64)));
+              await this.device.transferOut(this.epOut, this._buildAdbPacket('AUTH', 3, 0, this.encoder.encode(pubKeyB64)));
             }
           } else if (pkt.cmd === 'CLSE') {
             throw new Error('Permintaan koneksi ADB ditolak oleh perangkat.');
           }
         }
+        return true;
+      }
 
-        // 3. Buka layanan reboot:<target> dan tunggu konfirmasi OKAY dari HP
-        const svc = this.encoder.encode(`reboot:${target}\0`);
-        await this.device.transferOut(this.epOut, buildAdbPacket('OPEN', 1, 0, svc));
-
-        const openResp = await readAdbPacket();
-        if (openResp.cmd === 'OKAY') {
-          await this.device.transferOut(this.epOut, buildAdbPacket('OKAY', 1, openResp.arg0));
-        } else if (openResp.cmd === 'CLSE') {
-          throw new Error(`Perangkat menolak perintah reboot:${target}`);
+      async sendAdbReboot(target = '') {
+        if (!this.isConnected() || this.mode !== 'adb') {
+          throw new Error('Perangkat tidak berada dalam sesi WebUSB ADB.');
         }
+
+        // Pastikan sesi ADB sudah terotentikasi sebelum mengirim perintah reboot
+        await this.authenticateAdb();
+
+        // Kirim layanan reboot:<target>
+        const svc = this.encoder.encode(`reboot:${target}\0`);
+        await this.device.transferOut(this.epOut, this._buildAdbPacket('OPEN', 1, 0, svc));
+
+        // HP Android sering langsung me-reboot seketika setelah menerima paket OPEN reboot,
+        // sehingga transferIn berikutnya wajar mengalami disconnect/transfer error.
+        try {
+          const openResp = await Promise.race([
+            this._readAdbPacket(),
+            new Promise((resolve) => setTimeout(() => resolve({ cmd: 'REBOOTING_NOW' }), 1200))
+          ]);
+          if (openResp.cmd === 'OKAY') {
+            await this.device.transferOut(this.epOut, this._buildAdbPacket('OKAY', 1, openResp.arg0)).catch(() => {});
+          } else if (openResp.cmd === 'CLSE') {
+            throw new Error(`Perangkat menolak perintah reboot:${target}`);
+          }
+        } catch (err) {
+          // Jika transferIn gagal tepat setelah OPEN dikirim, perangkat sudah mulai reboot
+          if (err && /transfer error|disconnected|not found|closing/i.test(err.message || '')) {
+            return true;
+          }
+          throw err;
+        }
+        return true;
       }
     }
 
@@ -978,9 +1003,12 @@
         appState.deviceInfo.serial = info.serialNumber;
 
         if (info.mode === 'adb') {
-          updateConnectionUI(true, 'adb', 'ADB Mode (Android)', info.productName);
-          writeConsoleLog(`[ADB] Terhubung ke ${info.productName} (${info.serialNumber})`, 'text-sky-400');
-          showToast('Terhubung dalam mode ADB. Gunakan menu Reboot untuk masuk ke Fastboot/Fastbootd.', 'info');
+          updateConnectionUI(true, 'adb', 'ADB Mode (Authenticating...)', info.productName);
+          writeConsoleLog(`[ADB] Terhubung ke ${info.productName} (${info.serialNumber}), memverifikasi RSA Auth...`, 'text-sky-400');
+          await usbClient.authenticateAdb();
+          updateConnectionUI(true, 'adb', 'ADB Mode (Authorized)', info.productName);
+          writeConsoleLog(`[ADB] Otentikasi ADB berhasil! Gunakan menu Reboot untuk masuk ke Fastboot/Fastbootd.`, 'text-emerald-400');
+          showToast('ADB terotentikasi! Silakan pilih menu Reboot → Fastbootd / Bootloader.', 'success');
         } else {
           updateConnectionUI(true, 'fastboot', 'Bootloader Fastboot', info.productName);
           writeConsoleLog(`[FASTBOOT] Terhubung ke ${info.productName} (${info.serialNumber})`, 'text-emerald-400');
