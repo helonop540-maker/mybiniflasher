@@ -741,7 +741,7 @@
       }
 
       async _getOrCreateAdbRsaKey() {
-        const STORAGE_KEY = 'gsi_flasher_adb_rsa_jwk_v1';
+        const STORAGE_KEY = 'gsi_flasher_adb_rsa_jwk_v2';
         const saved = localStorage.getItem(STORAGE_KEY);
         if (saved) {
           const jwk = JSON.parse(saved);
@@ -772,16 +772,49 @@
           for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
           return arr;
         };
+
+        // Konversi modulus N (256 byte big-endian -> BigInt & little-endian)
         const modBytes = b64UrlToBytes(pubJwk.n);
+        let N = 0n;
+        for (let i = 0; i < modBytes.length; i++) {
+          N = (N << 8n) | BigInt(modBytes[i]);
+        }
+
+        // Hitung n0inv = -1 / N[0] mod 2^32 (sesuai AOSP android_pubkey.c)
+        const MASK32 = 0xffffffffn;
+        const n0 = N & MASK32;
+        let inv = 1n;
+        for (let i = 0; i < 32; i++) {
+          inv = (inv * (2n - n0 * inv)) & MASK32;
+        }
+        const n0inv = (0x100000000n - inv) & MASK32;
+
+        // Hitung rr = (2^2048)^2 mod N = 2^4096 mod N
+        const R2 = (1n << 4096n) % N;
+
+        // Susun struktur RSAPublicKey AOSP 524-byte (little-endian)
         const structBuf = new ArrayBuffer(524);
         const structDv = new DataView(structBuf);
         const structU8 = new Uint8Array(structBuf);
-        structDv.setUint32(0, 64, true);
-        structDv.setUint32(4, 0, true);
+
+        structDv.setUint32(0, 64, true);              // len = 64 uint32 words (2048-bit)
+        structDv.setUint32(4, Number(n0inv), true);   // n0inv
+
+        // Tulis N dalam format little-endian (offset 8..263)
+        let tempN = N;
         for (let i = 0; i < 256; i++) {
-          structU8[8 + i] = modBytes[255 - i];
+          structU8[8 + i] = Number(tempN & 0xffn);
+          tempN >>= 8n;
         }
-        structDv.setUint32(520, 65537, true);
+
+        // Tulis rr dalam format little-endian (offset 264..519)
+        let tempRR = R2;
+        for (let i = 0; i < 256; i++) {
+          structU8[264 + i] = Number(tempRR & 0xffn);
+          tempRR >>= 8n;
+        }
+
+        structDv.setUint32(520, 65537, true);         // exponent = 65537
 
         let binStr = '';
         for (let i = 0; i < structU8.length; i++) binStr += String.fromCharCode(structU8[i]);
@@ -798,8 +831,9 @@
         }
         if (this.adbAuthenticated) return true;
 
+        // Gunakan MAX_PAYLOAD = 262144 (256 KB) untuk kompatibilitas universal semua versi Android
         const banner = this.encoder.encode('host::features=shell_v2,cmd\0');
-        await this.device.transferOut(this.epOut, this._buildAdbPacket('CNXN', 0x01000001, 4096, banner));
+        await this.device.transferOut(this.epOut, this._buildAdbPacket('CNXN', 0x01000001, 262144, banner));
 
         let triedSignature = false;
         while (!this.adbAuthenticated) {
@@ -814,8 +848,8 @@
               const sigBuf = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privKey, pkt.payload);
               await this.device.transferOut(this.epOut, this._buildAdbPacket('AUTH', 2, 0, new Uint8Array(sigBuf)));
             } else {
-              writeConsoleLog('[ADB] Periksa layar HP Anda & tekan "Izinkan / Allow USB Debugging"!', 'text-amber-400');
-              showToast('Tekan "Allow / Izinkan USB Debugging" di layar HP Anda!', 'warning');
+              writeConsoleLog('[ADB] Buka kunci layar HP Anda & tekan "Izinkan / Allow USB Debugging"!', 'text-amber-400');
+              showToast('Buka layar HP Anda & tekan "Allow / Izinkan USB Debugging"!', 'warning');
               await this.device.transferOut(this.epOut, this._buildAdbPacket('AUTH', 3, 0, this.encoder.encode(pubKeyB64)));
             }
           } else if (pkt.cmd === 'CLSE') {
@@ -837,8 +871,6 @@
         const svc = this.encoder.encode(`reboot:${target}\0`);
         await this.device.transferOut(this.epOut, this._buildAdbPacket('OPEN', 1, 0, svc));
 
-        // HP Android sering langsung me-reboot seketika setelah menerima paket OPEN reboot,
-        // sehingga transferIn berikutnya wajar mengalami disconnect/transfer error.
         try {
           const openResp = await Promise.race([
             this._readAdbPacket(),
@@ -850,7 +882,6 @@
             throw new Error(`Perangkat menolak perintah reboot:${target}`);
           }
         } catch (err) {
-          // Jika transferIn gagal tepat setelah OPEN dikirim, perangkat sudah mulai reboot
           if (err && /transfer error|disconnected|not found|closing/i.test(err.message || '')) {
             return true;
           }
