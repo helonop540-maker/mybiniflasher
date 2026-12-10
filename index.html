@@ -741,7 +741,17 @@
         try {
           hdrRes = await this.device.transferIn(this.epIn, 24);
         } catch (err) {
-          throw new Error(`ADB transferIn(24) gagal (${err.message}). Pastikan tidak ada adb.exe aktif di PC (jalankan "adb kill-server").`);
+          // Coba pulihkan endpoint yang stall sekali sebelum menyerah
+          try {
+            await this.device.clearHalt('in');
+            hdrRes = await this.device.transferIn(this.epIn, 24);
+          } catch (retryErr) {
+            throw new Error(
+              `Endpoint ADB diblokir driver Windows (${retryErr.message}). ` +
+              `Solusi: Masuk ke mode FASTBOOT lewat tombol HP (Matikan HP -> tahan Vol Bawah + Power) lalu klik "Connect USB", ` +
+              `atau ubah driver ADB ke WinUSB via Zadig.`
+            );
+          }
         }
 
         if (!hdrRes.data || hdrRes.data.byteLength < 24) {
@@ -1461,7 +1471,8 @@
           const out = await usbClient.runAdbService(serviceStr);
           appendTerminalLine(out.trim() || '(Selesai tanpa output)', 'text-emerald-300 whitespace-pre-wrap');
         } catch (err) {
-          appendTerminalLine(`ADB ERROR: ${err.message}`, 'text-rose-400');
+          appendTerminalLine(`ADB ERROR: ${err.message}`, 'text-rose-400 whitespace-pre-wrap');
+          appendTerminalLine(`TIP: Pada Unisoc Phone, cara tercepat adalah mematikan HP -> tahan tombol Volume Bawah + Power untuk masuk FASTBOOT -> lalu klik "Connect USB".`, 'text-amber-300 whitespace-pre-wrap');
         }
         return;
       }
