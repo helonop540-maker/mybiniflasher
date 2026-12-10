@@ -6,7 +6,7 @@ A modern, browser-based **WebUSB Fastboot & ADB Utility** styled with **Windows 
 
 ## 💬 Community & Support
 
-* **Telegram Community:** [@nopsgsi on Telegram Web](t.me/nopsgsi)
+* **Telegram Community:** [@nopsgsi on Telegram Web](https://t.me/nopsgsi)
 
 ---
 
