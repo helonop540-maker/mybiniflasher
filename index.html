@@ -583,12 +583,9 @@
           throw new Error('Endpoint Bulk IN/OUT USB tidak valid.');
         }
 
-        // Bersihkan status halt/data-toggle pada endpoint USB (wajib untuk chipset Unisoc/Spreadtrum di WinUSB)
-        try {
-          await device.clearHalt('in', epIn);
-          await device.clearHalt('out', epOut);
-        } catch (_) {}
-
+        // JANGAN memanggil clearHalt() saat koneksi awal: pada Windows WinUSB (khususnya Unisoc),
+        // CLEAR_FEATURE(ENDPOINT_HALT) mereset data-toggle DATA0/DATA1 secara sepihak sehingga
+        // transferIn pertama langsung gagal dengan "A transfer error has occurred".
         this.device = device;
         this.interfaceNumber = matchedIface.number;
         this.epIn = epIn;
@@ -731,13 +728,19 @@
       }
 
       async _readAdbPacket() {
-        // Baca dengan ukuran kelipatan packetSize (512/1024) agar WinUSB Unisoc tidak melempar transfer error
-        const readSize = Math.max(this.epInPacketSize || 512, 512);
-        const hdrRes = await this.device.transferIn(this.epIn, readSize);
-        if (!hdrRes.data || hdrRes.data.byteLength < 24) {
-          throw new Error('Header paket ADB tidak valid atau koneksi diambil alih adb.exe PC.');
+        // Protokol ADB mengirim paket dalam 2 bulk transfer terpisah:
+        // 1) Tepat 24-byte header, 2) Tepat `len`-byte payload.
+        let hdrRes;
+        try {
+          hdrRes = await this.device.transferIn(this.epIn, 24);
+        } catch (err) {
+          throw new Error(`ADB transferIn(24) gagal (${err.message}). Pastikan tidak ada adb.exe aktif di PC (jalankan "adb kill-server").`);
         }
-        const rawBytes = new Uint8Array(hdrRes.data.buffer, hdrRes.data.byteOffset, hdrRes.data.byteLength);
+
+        if (!hdrRes.data || hdrRes.data.byteLength < 24) {
+          throw new Error('Header paket ADB tidak lengkap (< 24 byte).');
+        }
+
         const dv = new DataView(hdrRes.data.buffer, hdrRes.data.byteOffset, 24);
         const cmd = String.fromCharCode(
           dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)
@@ -748,15 +751,13 @@
 
         let payload = new Uint8Array(0);
         if (len > 0) {
-          // Beberapa driver USB menggabungkan header 24-byte + payload dalam satu transferIn
-          if (rawBytes.length >= 24 + len) {
-            payload = rawBytes.slice(24, 24 + len);
-          } else {
-            const payloadReadSize = Math.ceil(len / readSize) * readSize;
-            const dataRes = await this.device.transferIn(this.epIn, payloadReadSize);
-            if (dataRes.data) {
-              payload = new Uint8Array(dataRes.data.buffer, dataRes.data.byteOffset, Math.min(len, dataRes.data.byteLength));
-            }
+          const dataRes = await this.device.transferIn(this.epIn, len);
+          if (dataRes.data && dataRes.data.byteLength > 0) {
+            payload = new Uint8Array(
+              dataRes.data.buffer,
+              dataRes.data.byteOffset,
+              Math.min(len, dataRes.data.byteLength)
+            );
           }
         }
         return { cmd, arg0, arg1, payload };
@@ -853,8 +854,8 @@
         }
         if (this.adbAuthenticated) return true;
 
-        // Gunakan MAX_PAYLOAD = 262144 (256 KB) untuk kompatibilitas universal semua versi Android
-        const banner = this.encoder.encode('host::features=shell_v2,cmd\0');
+        // Gunakan banner standar ADB "host::\0" dengan maxdata 262144 (256 KB)
+        const banner = this.encoder.encode('host::\0');
         await this.device.transferOut(this.epOut, this._buildAdbPacket('CNXN', 0x01000001, 262144, banner));
 
         let triedSignature = false;
@@ -888,12 +889,6 @@
 
         // Pastikan sesi ADB sudah terotentikasi sebelum mengirim perintah reboot
         await this.authenticateAdb();
-
-        // Bersihkan potensi stall/halt pada endpoint USB (khususnya chipset Unisoc/MediaTek)
-        try {
-          await this.device.clearHalt('in', this.epIn);
-          await this.device.clearHalt('out', this.epOut);
-        } catch (_) {}
 
         // Kirim layanan reboot:<target>
         const svc = this.encoder.encode(`reboot:${target}\0`);
