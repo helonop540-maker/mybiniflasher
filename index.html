@@ -867,22 +867,40 @@
         // Pastikan sesi ADB sudah terotentikasi sebelum mengirim perintah reboot
         await this.authenticateAdb();
 
+        // Bersihkan potensi stall/halt pada endpoint USB (khususnya chipset Unisoc/MediaTek)
+        try {
+          await this.device.clearHalt('in', this.epIn);
+          await this.device.clearHalt('out', this.epOut);
+        } catch (_) {}
+
         // Kirim layanan reboot:<target>
         const svc = this.encoder.encode(`reboot:${target}\0`);
-        await this.device.transferOut(this.epOut, this._buildAdbPacket('OPEN', 1, 0, svc));
+        try {
+          await this.device.transferOut(this.epOut, this._buildAdbPacket('OPEN', 2, 0, svc));
+        } catch (outErr) {
+          if (/transfer error|disconnected|not found|closing/i.test(outErr.message || '')) {
+            return true;
+          }
+          throw outErr;
+        }
 
+        // Pada Unisoc/Android tertentu, kernel langsung memutus USB untuk restart sebelum sempat membalas OKAY
         try {
           const openResp = await Promise.race([
             this._readAdbPacket(),
-            new Promise((resolve) => setTimeout(() => resolve({ cmd: 'REBOOTING_NOW' }), 1200))
+            new Promise((resolve) => setTimeout(() => resolve({ cmd: 'REBOOTING_NOW' }), 900))
           ]);
+
           if (openResp.cmd === 'OKAY') {
-            await this.device.transferOut(this.epOut, this._buildAdbPacket('OKAY', 1, openResp.arg0)).catch(() => {});
+            await this.device.transferOut(this.epOut, this._buildAdbPacket('OKAY', 2, openResp.arg0)).catch(() => {});
           } else if (openResp.cmd === 'CLSE') {
-            throw new Error(`Perangkat menolak perintah reboot:${target}`);
+            // Fallback ke shell:reboot <target> jika daemon adbd menolak service reboot: langsung
+            const shellCmd = target ? `shell:reboot ${target}\0` : 'shell:reboot\0';
+            await this.device.transferOut(this.epOut, this._buildAdbPacket('OPEN', 3, 0, this.encoder.encode(shellCmd))).catch(() => {});
           }
         } catch (err) {
-          if (err && /transfer error|disconnected|not found|closing/i.test(err.message || '')) {
+          // TransferError pada transferIn saat perangkat reboot adalah perilaku normal USB disconnect
+          if (err && /transfer error|disconnected|not found|closing|device/i.test(err.message || '')) {
             return true;
           }
           throw err;
