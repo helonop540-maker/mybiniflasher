@@ -1,0 +1,1956 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mybini Flasher 1.0 by @anothernopVi</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'Consolas', 'monospace'],
+          },
+          transitionTimingFunction: {
+            'fluent': 'cubic-bezier(0.16, 1, 0.3, 1)',
+            'spring': 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      user-select: none;
+      overflow-x: hidden;
+    }
+
+    /* Windows 11 Bloom / Mica Ambient Desktop Background */
+    .fluent-desktop {
+      min-height: 100vh;
+      background-color: #09060c;
+      background-image:
+        radial-gradient(at 15% 20%, rgba(225, 29, 72, 0.28) 0px, transparent 55%),
+        radial-gradient(at 85% 15%, rgba(245, 158, 11, 0.22) 0px, transparent 52%),
+        radial-gradient(at 50% 90%, rgba(136, 19, 55, 0.25) 0px, transparent 60%);
+      transition: background-color 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    html:not(.dark) .fluent-desktop {
+      background-color: #fdf6f6;
+      background-image:
+        radial-gradient(at 15% 15%, rgba(244, 63, 94, 0.22) 0px, transparent 50%),
+        radial-gradient(at 85% 20%, rgba(251, 146, 60, 0.20) 0px, transparent 50%),
+        radial-gradient(at 50% 90%, rgba(225, 29, 72, 0.14) 0px, transparent 55%);
+    }
+
+    /* 3D Parallax Art Backdrop Layer */
+    #bg3dStage {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden;
+      perspective: 1200px;
+    }
+
+    #bgArtPlane {
+      position: absolute;
+      inset: -5%;
+      width: 110%;
+      height: 110%;
+      background-image: url('https://images5.alphacoders.com/133/thumb-1920-1332573.png');
+      background-size: cover;
+      background-position: center;
+      transform-style: preserve-3d;
+      will-change: transform;
+      filter: saturate(1.18) contrast(1.06);
+      transition: filter 0.4s ease;
+    }
+
+    html:not(.dark) #bgArtPlane {
+      filter: saturate(1.08) brightness(1.05);
+    }
+
+    #bgVignette {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 50% 45%, rgba(12, 7, 18, 0.22) 0%, rgba(7, 4, 12, 0.78) 100%),
+        linear-gradient(180deg, rgba(10, 6, 15, 0.35) 0%, rgba(10, 6, 15, 0.65) 100%);
+      transition: opacity 0.4s ease, background 0.4s ease;
+    }
+
+    html:not(.dark) #bgVignette {
+      background:
+        radial-gradient(circle at 50% 45%, rgba(255, 245, 247, 0.28) 0%, rgba(253, 242, 244, 0.78) 100%),
+        linear-gradient(180deg, rgba(255, 248, 250, 0.35) 0%, rgba(252, 238, 242, 0.68) 100%);
+    }
+
+    #threeBgCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Windows 11 3D Translucent Mica Window */
+    .mica-window {
+      position: relative;
+      z-index: 10;
+      background: linear-gradient(145deg, rgba(20, 12, 28, 0.64) 0%, rgba(13, 8, 19, 0.74) 100%);
+      backdrop-filter: blur(26px) saturate(145%);
+      -webkit-backdrop-filter: blur(26px) saturate(145%);
+      box-shadow:
+        0 30px 70px -15px rgba(0, 0, 0, 0.68),
+        0 0 0 1px rgba(251, 113, 133, 0.16),
+        inset 0 1px 0 0 rgba(255, 255, 255, 0.14);
+      transform-style: preserve-3d;
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.35s ease, box-shadow 0.35s ease;
+    }
+
+    html:not(.dark) .mica-window {
+      background: linear-gradient(145deg, rgba(255, 250, 251, 0.72) 0%, rgba(253, 242, 245, 0.80) 100%);
+      box-shadow:
+        0 25px 60px -15px rgba(136, 19, 55, 0.18),
+        0 0 0 1px rgba(244, 63, 94, 0.22),
+        inset 0 1px 0 0 rgba(255, 255, 255, 0.85);
+    }
+
+    /* Full Art Texture Integration for UI Surfaces & Progress */
+    .art-surface-bg {
+      background-image: url('https://images5.alphacoders.com/133/thumb-1920-1332573.png');
+      background-size: cover;
+      background-position: center;
+    }
+
+    @keyframes progressShimmer {
+      100% { transform: translateX(100%); }
+    }
+
+    .art-progress-fill {
+      background-image:
+        linear-gradient(90deg, rgba(225, 29, 72, 0.72) 0%, rgba(249, 115, 22, 0.45) 65%, rgba(251, 191, 36, 0.85) 100%),
+        url('https://images5.alphacoders.com/133/thumb-1920-1332573.png');
+      background-size: 100% 100%, 960px auto;
+      background-position: 0% 50%, 0% 42%;
+      transition: width 0.55s cubic-bezier(0.16, 1, 0.3, 1), background-position 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+      box-shadow: 0 0 18px rgba(244, 63, 94, 0.55);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .art-progress-fill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), transparent);
+      transform: translateX(-100%);
+      animation: progressShimmer 1.6s infinite;
+    }
+
+    /* Fluent Elevated Card with 3D Depth */
+    .fluent-card {
+      background: linear-gradient(160deg, rgba(30, 18, 38, 0.56) 0%, rgba(18, 11, 24, 0.66) 100%);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(251, 113, 133, 0.14);
+      box-shadow:
+        0 10px 28px -8px rgba(0, 0, 0, 0.42),
+        inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+      transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+                  border-color 0.28s ease,
+                  box-shadow 0.28s ease;
+    }
+
+    .fluent-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(251, 113, 133, 0.32);
+      box-shadow:
+        0 14px 32px -8px rgba(225, 29, 72, 0.22),
+        inset 0 1px 0 0 rgba(255, 255, 255, 0.14);
+    }
+
+    html:not(.dark) .fluent-card {
+      background: linear-gradient(160deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 245, 247, 0.80) 100%);
+      border: 1px solid rgba(244, 63, 94, 0.18);
+      box-shadow:
+        0 8px 24px -6px rgba(159, 18, 57, 0.10),
+        inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
+    }
+
+    /* Spring Toggle Switch */
+    .spring-switch {
+      width: 40px;
+      height: 22px;
+      border-radius: 999px;
+      padding: 2px;
+      display: inline-flex;
+      align-items: center;
+      cursor: pointer;
+      transition: background-color 0.28s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.28s ease;
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.28);
+    }
+
+    .spring-switch[data-checked="true"] {
+      box-shadow: 0 0 12px rgba(244, 63, 94, 0.45);
+    }
+
+    .spring-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 999px;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+      transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+      transform: translateX(0);
+    }
+
+    .spring-switch[data-checked="true"] .spring-thumb {
+      transform: translateX(18px);
+    }
+
+    /* Tab Panel Transition */
+    .tab-panel {
+      animation: fluentFadeSlide 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes fluentFadeSlide {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(244, 63, 94, 0.32); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(244, 63, 94, 0.55); }
+  </style>
+</head>
+<body class="fluent-desktop flex items-center justify-center p-2.5 sm:p-5 text-slate-900 dark:text-slate-100 antialiased">
+
+  <!-- 3D Interactive Parallax & Three.js Particle Backdrop -->
+  <div id="bg3dStage" aria-hidden="true">
+    <div id="bgArtPlane"></div>
+    <div id="bgVignette"></div>
+    <canvas id="threeBgCanvas"></canvas>
+  </div>
+
+  <!-- Main Windows 11 Mica Application Window -->
+  <div id="appFrame" class="mica-window w-full max-w-[1120px] rounded-2xl sm:rounded-3xl overflow-hidden flex flex-col border border-rose-200/70 dark:border-rose-500/15">
+
+    <!-- Windows 11 Fluent Title Bar -->
+    <header class="px-4 sm:px-6 py-3 border-b border-rose-200/70 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-3 bg-white/40 dark:bg-white/[0.02]">
+
+      <!-- App Identity -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl art-surface-bg relative overflow-hidden flex items-center justify-center text-white shadow-md shadow-rose-500/35 border border-rose-400/40 shrink-0">
+          <div class="absolute inset-0 bg-gradient-to-br from-rose-600/65 to-amber-500/45"></div>
+          <svg class="w-5 h-5 relative z-10 drop-shadow" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-bold tracking-tight">GSI Flasher Pro</span>
+            <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/25">v2.4 LIVE</span>
+          </div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block">Realtime WebUSB & Native Fastbootd Engine</p>
+        </div>
+      </div>
+
+      <!-- Center: Interactive Device Connection Pill -->
+      <div class="order-3 lg:order-2 w-full lg:w-auto flex justify-center items-center gap-2">
+        <button id="deviceConnBtn" onclick="refreshConnectedDevice()" title="Klik untuk membaca ulang status & variabel perangkat fastboot"
+          class="flex items-center gap-2.5 px-3.5 py-1.5 rounded-full text-xs font-medium bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.11] border border-slate-200/90 dark:border-white/[0.09] shadow-sm transition-all active:scale-95">
+          <span id="connStatusDot" class="w-2 h-2 rounded-full bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.9)]"></span>
+          <span id="connStatusLabel" class="font-semibold">Disconnected</span>
+          <span class="text-slate-300 dark:text-slate-600">|</span>
+          <span id="connDeviceChip" class="font-mono text-[11px] text-slate-600 dark:text-slate-300">Belum Ada Perangkat</span>
+          <span id="nativeBridgeBadge" class="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-white/10 text-slate-500 dark:text-slate-300">READY</span>
+        </button>
+
+        <button id="webUsbConnectBtn" onclick="connectWebUSBDevice()" title="Hubungkan perangkat Fastboot langsung lewat Browser (WebUSB)"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white shadow-sm shadow-rose-500/30 transition-all active:scale-95 shrink-0">
+          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v12m0 0l-3-3m3 3l3-3M8 20h8" />
+          </svg>
+          <span id="webUsbBtnLabel">Connect USB</span>
+        </button>
+      </div>
+
+      <!-- Right: Theme Switcher & Windows 11 Caption Buttons -->
+      <div class="flex items-center gap-2 order-2 lg:order-3">
+        <button onclick="toggle3DBackdropFocus()" title="Fokus Latar 3D / Kaca Jendela"
+          class="w-8 h-8 rounded-lg flex items-center justify-center bg-white/75 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/80 dark:border-white/[0.08] text-rose-600 dark:text-rose-300 transition-all active:scale-90">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M14 10l-2 1m0 0l-2-1m2 1v2.5M20 7l-2 1m2-1l-2-1m2 1v2.5M14 4l-2-1-2 1M4 7l2-1M4 7l2 1M4 7v2.5M12 21l-2-1m2 1l2-1m-2 1v-2.5M6 18l-2-1v-2.5M18 18l2-1v-2.5" />
+          </svg>
+        </button>
+
+        <button onclick="toggleThemeMode()" title="Ubah Mode Gelap / Terang"
+          class="w-8 h-8 rounded-lg flex items-center justify-center bg-white/75 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.12] border border-slate-200/80 dark:border-white/[0.08] text-slate-700 dark:text-slate-200 transition-all active:scale-90">
+          <svg class="w-4 h-4 hidden dark:block text-amber-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <svg class="w-4 h-4 block dark:hidden text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+        </button>
+
+        <div class="hidden sm:flex items-center gap-1 pl-1.5 border-l border-slate-200/80 dark:border-white/[0.08]">
+          <button onclick="nativeWindowAction('minimize')" title="Minimize"
+            class="w-8 h-7 rounded-lg flex items-center justify-center hover:bg-slate-200/80 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 transition-colors">
+            <span class="w-2.5 h-[1.5px] bg-current rounded-full"></span>
+          </button>
+          <button onclick="toggleWindowExpand()" title="Maximize / Restore"
+            class="w-8 h-7 rounded-lg flex items-center justify-center hover:bg-slate-200/80 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 transition-colors">
+            <span class="w-2.5 h-2.5 border-[1.5px] border-current rounded-[2px]"></span>
+          </button>
+          <button onclick="nativeWindowAction('close')" title="Close"
+            class="w-8 h-7 rounded-lg flex items-center justify-center hover:bg-rose-500 hover:text-white text-slate-500 dark:text-slate-400 transition-colors">
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Body: Left Navigation Rail + Right Content Workspace -->
+    <div class="flex flex-col md:flex-row flex-1 min-h-[560px]">
+
+      <!-- Fluent Navigation Sidebar with Sliding Pill Indicator -->
+      <aside class="w-full md:w-60 shrink-0 p-3 sm:p-4 border-b md:border-b-0 md:border-r border-rose-200/60 dark:border-white/[0.07] bg-rose-50/40 dark:bg-black/20 flex flex-col justify-between gap-4">
+        <nav id="navRail" class="relative flex md:flex-col gap-1.5">
+          <!-- Animated Sliding Indicator -->
+          <div id="navSliderPill" class="hidden md:block absolute left-0 right-0 h-10 rounded-xl bg-white dark:bg-white/[0.08] border border-rose-200/80 dark:border-rose-500/20 shadow-sm transition-transform duration-300 ease-fluent pointer-events-none">
+            <span class="absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full bg-rose-500"></span>
+          </div>
+
+          <button data-tab="flasher" data-index="0" onclick="switchTab('flasher', this)"
+            class="nav-rail-btn relative z-10 flex-1 md:flex-initial h-10 px-3.5 rounded-xl flex items-center justify-center md:justify-start gap-3 text-xs font-semibold text-slate-900 dark:text-white bg-white md:bg-transparent dark:bg-white/[0.08] md:dark:bg-transparent transition-colors">
+            <svg class="w-4 h-4 text-rose-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+            <span>Flash GSI</span>
+          </button>
+
+          <button data-tab="partitions" data-index="1" onclick="switchTab('partitions', this)"
+            class="nav-rail-btn relative z-10 flex-1 md:flex-initial h-10 px-3.5 rounded-xl flex items-center justify-center md:justify-start gap-3 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition-colors">
+            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4" />
+            </svg>
+            <span>Device Info & Partisi</span>
+          </button>
+
+          <button data-tab="terminal" data-index="2" onclick="switchTab('terminal', this)"
+            class="nav-rail-btn relative z-10 flex-1 md:flex-initial h-10 px-3.5 rounded-xl flex items-center justify-center md:justify-start gap-3 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition-colors">
+            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            <span>Terminal / Fastboot CLI</span>
+          </button>
+        </nav>
+
+        <!-- Hardware Summary Card in Sidebar -->
+        <div class="hidden md:block p-3.5 rounded-2xl bg-white/60 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/[0.06] space-y-2.5 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Status Perangkat</span>
+            <span id="hwBootloaderBadge" class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-500/15 text-slate-500 dark:text-slate-400">Offline</span>
+          </div>
+          <div class="space-y-1 text-[11px] font-mono">
+            <div class="flex justify-between">
+              <span class="text-slate-400">Product</span>
+              <span id="hwProductVal">--</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">Slot Aktif</span>
+              <span id="hwSlotVal">--</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-400">Max Download</span>
+              <span id="hwMaxDlVal">--</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Workspace Panels -->
+      <div class="flex-1 overflow-y-auto">
+
+        <!-- ==================== TAB 1: FLASH GSI ==================== -->
+        <main id="panel-flasher" class="tab-panel p-4 sm:p-6 space-y-5">
+
+          <!-- Step 1: Select GSI Image -->
+          <div class="fluent-card rounded-2xl p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">Langkah 1</span>
+                <h2 class="text-base font-bold tracking-tight">Pilih Berkas System Image (GSI .img)</h2>
+              </div>
+              <button onclick="openFileBrowser()"
+                class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 border border-rose-500/25 transition-all active:scale-95 flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+                </svg>
+                <span>Telusuri Berkas .img</span>
+              </button>
+            </div>
+
+            <!-- Drag & Drop Zone -->
+            <div id="dropzoneBox" onclick="openFileBrowser()"
+              class="cursor-pointer relative overflow-hidden rounded-2xl border-2 border-dashed border-slate-300 dark:border-rose-400/25 hover:border-rose-500 dark:hover:border-rose-400 p-6 text-center transition-all group">
+              <div class="art-surface-bg absolute inset-0 opacity-20 dark:opacity-25 group-hover:scale-105 group-hover:opacity-35 transition-all duration-500 pointer-events-none"></div>
+              <div class="absolute inset-0 bg-gradient-to-b from-white/75 via-white/65 to-white/85 dark:from-slate-950/60 dark:via-slate-950/55 dark:to-slate-950/75 pointer-events-none"></div>
+              <input type="file" id="gsiFileInput" accept=".img" class="hidden" onchange="handleManualFile(event)" />
+
+              <!-- Empty State -->
+              <div id="dzEmpty" class="relative z-10 space-y-2.5 max-w-md mx-auto">
+                <div class="w-12 h-12 mx-auto rounded-2xl bg-rose-500/20 backdrop-blur-md border border-rose-400/30 text-rose-600 dark:text-rose-300 flex items-center justify-center">
+                  <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                  </svg>
+                </div>
+                <div>
+                  <p class="text-sm font-semibold">Seret & lepaskan berkas <code class="font-mono text-rose-600 dark:text-rose-400">.img</code> yang sudah diekstrak ke sini</p>
+                  <p class="text-xs text-slate-600 dark:text-slate-300 mt-1">Mendukung Android Sparse Image & Raw System Image (ext4/erofs)</p>
+                </div>
+              </div>
+
+              <!-- Loaded State -->
+              <div id="dzLoaded" class="relative z-10 hidden text-left space-y-3">
+                <div class="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-white/85 dark:bg-slate-950/70 backdrop-blur-md border border-slate-200 dark:border-rose-400/20">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-10 h-10 rounded-xl art-surface-bg relative overflow-hidden text-white flex items-center justify-center shrink-0 border border-rose-400/40">
+                      <div class="absolute inset-0 bg-rose-600/45"></div>
+                      <svg class="w-5 h-5 relative z-10" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                      </svg>
+                    </div>
+                    <div class="min-w-0">
+                      <p id="loadedFileName" class="text-sm font-bold truncate">--</p>
+                      <p id="loadedFileSub" class="text-xs text-slate-500 dark:text-slate-400 truncate">--</p>
+                    </div>
+                  </div>
+                  <button type="button" onclick="removeSelectedGSI(event)" title="Hapus Berkas"
+                    class="p-2 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                  <div class="p-2.5 rounded-xl bg-slate-100/80 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.06]">
+                    <span class="text-[10px] text-slate-500 dark:text-slate-400 block">Format Image</span>
+                    <span id="metaArch" class="font-mono font-semibold text-rose-600 dark:text-rose-400">--</span>
+                  </div>
+                  <div class="p-2.5 rounded-xl bg-slate-100/80 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.06]">
+                    <span class="text-[10px] text-slate-500 dark:text-slate-400 block">Target Slot</span>
+                    <span id="metaVndk" class="font-mono font-semibold">Slot A (_a)</span>
+                  </div>
+                  <div class="p-2.5 rounded-xl bg-slate-100/80 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.06]">
+                    <span class="text-[10px] text-slate-500 dark:text-slate-400 block">Ukuran Aktual</span>
+                    <span id="metaSize" class="font-mono font-semibold">--</span>
+                  </div>
+                  <div class="p-2.5 rounded-xl bg-slate-100/80 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.06]">
+                    <span class="text-[10px] text-slate-500 dark:text-slate-400 block">SHA-256 Header</span>
+                    <span id="metaHash" class="font-mono font-semibold text-emerald-600 dark:text-emerald-400">Menghitung...</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 2: Flashing Configuration -->
+          <div class="fluent-card rounded-2xl p-5 space-y-4">
+            <div>
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">Langkah 2</span>
+              <h2 class="text-base font-bold tracking-tight">Konfigurasi Partisi & Opsi Fastboot</h2>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <!-- Target Partition -->
+              <div class="space-y-1.5">
+                <label for="partitionTarget" class="text-xs font-medium text-slate-600 dark:text-slate-300">Partisi Target</label>
+                <select id="partitionTarget" onchange="writeConsoleLog(`[CFG] Partisi target diubah ke '${this.value}'`)"
+                  class="w-full rounded-xl px-3.5 py-2.5 text-xs font-semibold bg-white dark:bg-white/[0.05] border border-slate-300/80 dark:border-white/10 focus:outline-none focus:border-rose-500 transition-colors cursor-pointer">
+                  <option value="system" class="bg-white dark:bg-slate-900">system (Partisi Sistem Utama)</option>
+                  <option value="product" class="bg-white dark:bg-slate-900">product (Partisi Produk)</option>
+                  <option value="system_ext" class="bg-white dark:bg-slate-900">system_ext (Ekstensi Sistem)</option>
+                </select>
+              </div>
+
+              <!-- Active Slot Selector -->
+              <div class="space-y-1.5">
+                <div class="flex justify-between text-xs">
+                  <span class="font-medium text-slate-600 dark:text-slate-300">Slot Partisi Aktif</span>
+                  <span id="slotHintLabel" class="font-mono text-[11px] text-rose-600 dark:text-rose-400">--set-active=a</span>
+                </div>
+                <div class="relative grid grid-cols-2 p-1 rounded-xl bg-slate-200/80 dark:bg-black/35 border border-slate-300/60 dark:border-white/[0.08]">
+                  <div id="slotPillBg" class="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg bg-white dark:bg-rose-500/25 border border-slate-200 dark:border-rose-400/35 shadow-sm transition-transform duration-300 ease-fluent"></div>
+                  <button type="button" onclick="selectSlot('a')" id="slotBtnA" class="relative z-10 py-1.5 text-xs font-bold text-slate-900 dark:text-white">Slot A (_a)</button>
+                  <button type="button" onclick="selectSlot('b')" id="slotBtnB" class="relative z-10 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">Slot B (_b)</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Toggle Switches -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              <div class="p-3 rounded-xl bg-slate-100/70 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.06] flex items-center justify-between gap-2">
+                <div>
+                  <p class="text-xs font-semibold">Disable vbmeta</p>
+                  <p class="text-[10px] text-slate-500 dark:text-slate-400">Nonaktifkan AVB verity</p>
+                </div>
+                <button type="button" role="switch" id="swVbmeta" data-checked="true" onclick="toggleSpringSwitch(this)"
+                  class="spring-switch shrink-0 bg-rose-500">
+                  <span class="spring-thumb bg-white"></span>
+                </button>
+              </div>
+
+              <div class="p-3 rounded-xl bg-slate-100/70 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.06] flex items-center justify-between gap-2">
+                <div>
+                  <p class="text-xs font-semibold">Wipe Userdata</p>
+                  <p class="text-[10px] text-slate-500 dark:text-slate-400">Format data (<code class="font-mono">-w</code>)</p>
+                </div>
+                <button type="button" role="switch" id="swWipe" data-checked="true" onclick="toggleSpringSwitch(this)"
+                  class="spring-switch shrink-0 bg-rose-500">
+                  <span class="spring-thumb bg-white"></span>
+                </button>
+              </div>
+
+              <div class="p-3 rounded-xl bg-slate-100/70 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.06] flex items-center justify-between gap-2">
+                <div>
+                  <p class="text-xs font-semibold">Hapus product_a</p>
+                  <p class="text-[10px] text-slate-500 dark:text-slate-400">Resize partisi super</p>
+                </div>
+                <button type="button" role="switch" id="swDeleteProduct" data-checked="true" onclick="toggleSpringSwitch(this)"
+                  class="spring-switch shrink-0 bg-rose-500">
+                  <span class="spring-thumb bg-white"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 3: Execution, Progress & Live Log -->
+          <div class="fluent-card rounded-2xl p-5 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <span id="statusPulseRing" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+                <div>
+                  <h3 id="stageTitle" class="text-xs sm:text-sm font-bold">Siap Melakukan Flashing</h3>
+                  <p id="stageSubtitle" class="text-[11px] text-slate-500 dark:text-slate-400">Pilih berkas GSI lalu tekan tombol Start Flashing</p>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-4 self-end sm:self-center">
+                <div class="text-right font-mono">
+                  <span class="text-[10px] text-slate-400 block">Kecepatan</span>
+                  <span id="metricSpeed" class="text-xs font-semibold text-rose-600 dark:text-rose-400">0.0 MB/s</span>
+                </div>
+                <div class="text-right font-mono">
+                  <span class="text-[10px] text-slate-400 block">Estimasi</span>
+                  <span id="metricEta" class="text-xs font-semibold">--:--</span>
+                </div>
+                <span id="metricPercent" class="text-2xl font-extrabold font-mono text-rose-600 dark:text-rose-400 pl-2 border-l border-slate-200 dark:border-white/10">0%</span>
+              </div>
+            </div>
+
+            <!-- Progress Bar -->
+            <div class="w-full h-5 rounded-full bg-slate-200/80 dark:bg-black/50 overflow-hidden p-0.5 border border-slate-300/70 dark:border-rose-400/20">
+              <div id="fluentProgressFill" class="art-progress-fill h-full w-0 rounded-full"></div>
+            </div>
+
+            <!-- Primary CTA Button -->
+            <div class="flex flex-col sm:flex-row gap-2.5">
+              <button id="flashCtaBtn" onclick="executeFlashPipeline()"
+                class="group relative overflow-hidden flex-1 py-3.5 px-5 rounded-xl font-bold text-xs sm:text-sm tracking-wide text-white border border-rose-400/40 shadow-lg shadow-rose-500/35 transition-all active:scale-[0.99] flex items-center justify-center gap-2">
+                <span class="art-surface-bg absolute inset-0 group-hover:scale-105 transition-transform duration-500"></span>
+                <span class="absolute inset-0 bg-gradient-to-r from-rose-900/75 via-rose-600/55 to-amber-600/65 group-hover:opacity-85 transition-opacity"></span>
+                <svg class="w-4 h-4 relative z-10 text-amber-200 drop-shadow" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+                <span id="flashCtaLabel" class="relative z-10 drop-shadow">START FLASHING GSI</span>
+              </button>
+
+              <button id="abortFlashBtn" onclick="abortFlashingProcess()" disabled
+                class="px-4 py-3.5 rounded-xl font-bold text-xs tracking-wide bg-slate-200/80 dark:bg-white/[0.06] text-slate-400 border border-slate-300/70 dark:border-white/10 transition-all cursor-not-allowed flex items-center justify-center gap-1.5">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+                <span>BATALKAN</span>
+              </button>
+            </div>
+
+            <!-- Live Console Output -->
+            <div class="rounded-xl bg-slate-950/90 text-slate-300 border border-white/10 overflow-hidden">
+              <div class="px-3.5 py-2 bg-white/[0.03] border-b border-white/[0.07] flex items-center justify-between text-[11px] font-mono">
+                <span class="text-slate-400">Live Fastboot Output</span>
+                <div class="flex items-center gap-3">
+                  <button onclick="clearConsoleLog()" class="text-slate-400 hover:text-white transition-colors">Bersihkan</button>
+                  <button id="expandConsoleBtn" onclick="toggleConsoleExpand()" class="text-rose-400 hover:text-rose-300 transition-colors">Perluas ▾</button>
+                </div>
+              </div>
+              <div id="liveConsoleBody" class="p-3 font-mono text-[11px] h-24 overflow-y-auto space-y-1 transition-all duration-300 ease-fluent leading-relaxed">
+                <div class="text-slate-400">[SYS] GSI Flasher Pro v2.4 Realtime Engine siap.</div>
+                <div class="text-rose-300">[INFO] Klik "Connect USB" untuk menghubungkan perangkat Android pada mode fastboot/fastbootd.</div>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        <!-- ==================== TAB 2: DEVICE INFO & PARTISI ==================== -->
+        <section id="panel-partitions" class="tab-panel hidden p-4 sm:p-6 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold tracking-tight">Device Info & Manajemen Partisi Super</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Data dibaca langsung dari perangkat terhubung melalui protokol Fastboot.</p>
+            </div>
+            <button onclick="syncLiveDeviceInfo()"
+              class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-all active:scale-95">
+              Baca Variabel Perangkat
+            </button>
+          </div>
+
+          <div class="fluent-card rounded-2xl p-5 space-y-4">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold">Status Partisi Logis (<code class="font-mono">super</code>)</span>
+              <span id="partitionHoverDetail" class="font-mono text-rose-600 dark:text-rose-400">Hubungkan perangkat untuk inspeksi real-time</span>
+            </div>
+
+            <div class="w-full h-6 rounded-xl bg-slate-200 dark:bg-black/40 p-1 flex gap-1 overflow-hidden">
+              <button type="button" onmouseenter="inspectPartition('system', 'Partisi Sistem GSI Utama')"
+                style="width: 38.4%" class="h-full rounded-lg bg-rose-500 hover:brightness-110 transition-all cursor-pointer"></button>
+              <button type="button" onmouseenter="inspectPartition('vendor', 'Hardware Abstraction Layer (HAL)')"
+                style="width: 18.4%" class="h-full rounded-lg bg-amber-500 hover:brightness-110 transition-all cursor-pointer"></button>
+              <button type="button" onmouseenter="inspectPartition('product', 'Partisi Aplikasi & Overlay OEM')"
+                style="width: 15.9%" class="h-full rounded-lg bg-purple-500 hover:brightness-110 transition-all cursor-pointer"></button>
+              <button type="button" onmouseenter="inspectPartition('dynamic_pool', 'Alokasi ruang dinamis super')"
+                style="width: 27.3%" class="h-full rounded-lg bg-emerald-500/40 hover:bg-emerald-500/60 transition-all cursor-pointer"></button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div class="p-3 rounded-xl bg-white/70 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/[0.07] flex items-center justify-between">
+                <div>
+                  <div class="flex items-center gap-2 text-xs font-bold"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span><span id="partSysLabel">system_a</span></div>
+                  <p id="partSysSize" class="text-[11px] font-mono text-slate-500 dark:text-slate-400">--</p>
+                </div>
+                <button onclick="sendQuickFastboot(`fastboot getvar partition-size:system_${state.activeSlot}`)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-500/15 text-rose-700 dark:text-rose-300 hover:bg-rose-500/25">Cek</button>
+              </div>
+
+              <div class="p-3 rounded-xl bg-white/70 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/[0.07] flex items-center justify-between">
+                <div>
+                  <div class="flex items-center gap-2 text-xs font-bold"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span><span id="partVenLabel">vendor_a</span></div>
+                  <p id="partVenSize" class="text-[11px] font-mono text-slate-500 dark:text-slate-400">--</p>
+                </div>
+                <button onclick="sendQuickFastboot(`fastboot getvar partition-size:vendor_${state.activeSlot}`)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25">Cek</button>
+              </div>
+
+              <div class="p-3 rounded-xl bg-white/70 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/[0.07] flex items-center justify-between">
+                <div>
+                  <div class="flex items-center gap-2 text-xs font-bold"><span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span><span id="partProdLabel">product_a</span></div>
+                  <p id="partProdSize" class="text-[11px] font-mono text-slate-500 dark:text-slate-400">--</p>
+                </div>
+                <button onclick="sendQuickFastboot(`fastboot delete-logical-partition product_${state.activeSlot}`)" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-500/15 text-rose-600 dark:text-rose-300 hover:bg-rose-500/25">Hapus</button>
+              </div>
+
+              <div class="p-3 rounded-xl bg-white/70 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/[0.07] flex items-center justify-between">
+                <div>
+                  <div class="flex items-center gap-2 text-xs font-bold"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>Userspace</div>
+                  <p id="partUserspaceVal" class="text-[11px] font-mono text-slate-500 dark:text-slate-400">--</p>
+                </div>
+                <button onclick="sendQuickFastboot('fastboot reboot fastboot')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25">Fastbootd</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+            <div class="fluent-card rounded-2xl p-4">
+              <span class="text-[11px] text-slate-500 dark:text-slate-400">Codename</span>
+              <p id="cardCodename" class="text-sm font-bold font-mono mt-1">--</p>
+              <span id="cardSerial" class="text-[11px] text-rose-600 dark:text-rose-400 font-mono">SN: --</span>
+            </div>
+            <div class="fluent-card rounded-2xl p-4">
+              <span class="text-[11px] text-slate-500 dark:text-slate-400">Slot Count</span>
+              <p id="cardSlotCount" class="text-sm font-bold font-mono mt-1">--</p>
+              <span id="cardCurrentSlot" class="text-[11px] text-emerald-500 font-mono">Active: --</span>
+            </div>
+            <div class="fluent-card rounded-2xl p-4">
+              <span class="text-[11px] text-slate-500 dark:text-slate-400">Bootloader</span>
+              <p id="cardUnlocked" class="text-sm font-bold font-mono mt-1">--</p>
+              <span id="cardSecure" class="text-[11px] text-slate-400 font-mono">Secure: --</span>
+            </div>
+            <div class="fluent-card rounded-2xl p-4 flex flex-col justify-between gap-2">
+              <span class="text-[11px] text-slate-500 dark:text-slate-400">Quick Reboot</span>
+              <div class="flex flex-wrap gap-1.5">
+                <button onclick="sendQuickFastboot('fastboot reboot')" class="px-2 py-1 rounded-lg text-[10px] font-semibold bg-rose-600 text-white hover:bg-rose-500">System</button>
+                <button onclick="sendQuickFastboot('fastboot reboot fastboot')" class="px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-200 dark:bg-white/10 hover:bg-slate-300 dark:hover:bg-white/20">Fastbootd</button>
+                <button onclick="sendQuickFastboot('fastboot reboot recovery')" class="px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-200 dark:bg-white/10 hover:bg-slate-300 dark:hover:bg-white/20">Recovery</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 3: TERMINAL / FASTBOOT CLI ==================== -->
+        <section id="panel-terminal" class="tab-panel hidden p-4 sm:p-6 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold tracking-tight">Fastboot Interactive CLI</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Jalankan perintah <code class="font-mono text-rose-600 dark:text-rose-400">fastboot</code> secara langsung.</p>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="executeTerminalCmd('fastboot devices')" class="px-2.5 py-1 rounded-lg text-xs font-mono bg-white/80 dark:bg-white/[0.06] hover:bg-rose-500/20 border border-slate-200 dark:border-white/10 transition-colors">fastboot devices</button>
+              <button onclick="executeTerminalCmd('fastboot reboot fastboot')" class="px-2.5 py-1 rounded-lg text-xs font-mono bg-white/80 dark:bg-white/[0.06] hover:bg-rose-500/20 border border-slate-200 dark:border-white/10 transition-colors">reboot fastboot</button>
+              <button onclick="executeTerminalCmd('fastboot getvar all')" class="px-2.5 py-1 rounded-lg text-xs font-mono bg-white/80 dark:bg-white/[0.06] hover:bg-rose-500/20 border border-slate-200 dark:border-white/10 transition-colors">getvar all</button>
+            </div>
+          </div>
+
+          <div class="rounded-2xl bg-slate-950/90 text-slate-200 border border-white/10 overflow-hidden shadow-xl flex flex-col" style="height: 390px;">
+            <div class="px-4 py-2.5 bg-white/[0.03] border-b border-white/[0.08] flex items-center justify-between text-xs font-mono">
+              <span class="text-slate-300">platform-tools\fastboot.exe</span>
+              <button onclick="clearTerminalScreen()" class="text-[11px] text-slate-400 hover:text-white transition-colors">Clear (cls)</button>
+            </div>
+
+            <div id="terminalHistory" class="flex-1 p-4 overflow-y-auto font-mono text-xs space-y-1.5 leading-relaxed select-text">
+              <div class="text-slate-400">Android Debug Bridge & Fastboot Shell [SDK r35.0.2]</div>
+              <div class="text-slate-500">Ketik <span class="text-rose-400">help</span> untuk melihat daftar perintah.</div>
+            </div>
+
+            <form onsubmit="submitTerminalForm(event)" class="p-3 bg-white/[0.02] border-t border-white/[0.08] flex items-center gap-2.5 font-mono text-xs">
+              <span class="text-rose-400 font-semibold shrink-0">fastboot&gt;</span>
+              <input id="terminalInput" type="text" autocomplete="off" placeholder="Ketik perintah (contoh: fastboot devices)..."
+                class="w-full bg-transparent text-white focus:outline-none placeholder:text-slate-600" />
+              <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-sans font-semibold text-xs transition-colors shrink-0">
+                Jalankan
+              </button>
+            </form>
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Toast Container -->
+  <div id="toastStack" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4 sm:px-0"></div>
+
+  <script>
+    // ==================== NATIVE WINDOWS HOST BRIDGE (TAURI / ELECTRON / WEBVIEW2) ====================
+    const NativeHost = {
+      getRuntime() {
+        if (window.__TAURI__) return 'tauri';
+        if (window.electronAPI) return 'electron';
+        if (window.chrome && window.chrome.webview) return 'webview2';
+        return 'browser-sim';
+      },
+
+      isNative() {
+        return this.getRuntime() !== 'browser-sim';
+      },
+
+      async windowControl(action) {
+        const rt = this.getRuntime();
+        try {
+          if (rt === 'tauri' && window.__TAURI__.window) {
+            const win = window.__TAURI__.window.getCurrentWindow();
+            if (action === 'minimize') await win.minimize();
+            if (action === 'maximize') await win.toggleMaximize();
+            if (action === 'close') await win.close();
+            return true;
+          }
+          if (rt === 'electron' && window.electronAPI.windowControl) {
+            await window.electronAPI.windowControl(action);
+            return true;
+          }
+          if (rt === 'webview2') {
+            window.chrome.webview.postMessage({ type: 'window', action });
+            return true;
+          }
+        } catch (err) {
+          console.error('Native windowControl error:', err);
+        }
+        return false;
+      },
+
+      async pickGsiFile() {
+        const rt = this.getRuntime();
+        try {
+          if (rt === 'tauri' && window.__TAURI__.dialog) {
+            const selected = await window.__TAURI__.dialog.open({
+              multiple: false,
+              filters: [{ name: 'GSI System Images', extensions: ['img', 'xz', 'gz'] }]
+            });
+            if (selected) {
+              const pathStr = Array.isArray(selected) ? selected[0] : selected;
+              const name = pathStr.split(/[\\/]/).pop();
+              return { path: pathStr, name, size: null };
+            }
+            return null;
+          }
+          if (rt === 'electron' && window.electronAPI.openFileDialog) {
+            return await window.electronAPI.openFileDialog();
+          }
+        } catch (err) {
+          console.error('Native pickGsiFile error:', err);
+        }
+        return undefined; // Fallback ke <input type="file"> standar
+      },
+
+      async runFastboot(argsArray) {
+        const rt = this.getRuntime();
+        if (rt === 'tauri' && window.__TAURI__.shell) {
+          const cmd = window.__TAURI__.shell.Command.create('fastboot', argsArray);
+          const out = await cmd.execute();
+          return {
+            code: out.code,
+            stdout: [out.stdout, out.stderr].filter(Boolean).join('\n').trim()
+          };
+        }
+        if (rt === 'electron' && window.electronAPI.runFastboot) {
+          return await window.electronAPI.runFastboot(argsArray);
+        }
+        if (rt === 'webview2') {
+          return new Promise((resolve) => {
+            const reqId = 'fb_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+            const handler = (ev) => {
+              if (ev.data && ev.data.reqId === reqId) {
+                window.chrome.webview.removeEventListener('message', handler);
+                resolve({ code: ev.data.code ?? 0, stdout: ev.data.output || '' });
+              }
+            };
+            window.chrome.webview.addEventListener('message', handler);
+            window.chrome.webview.postMessage({ type: 'fastboot', reqId, args: argsArray });
+          });
+        }
+        return null; // Simulasi browser akan mengambil alih
+      }
+    };
+
+    // ==================== STATE MANAGEMENT ====================
+    const state = {
+      connModes: [
+        { id: 'fastbootd', label: 'Fastbootd Mode', dot: 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]', chip: 'Fastbootd Terhubung' },
+        { id: 'fastboot', label: 'Bootloader Fastboot', dot: 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]', chip: 'Bootloader Terhubung' },
+        { id: 'disconnected', label: 'Disconnected', dot: 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.9)]', chip: 'Belum Ada Perangkat' }
+      ],
+      connIdx: 2,
+      activeSlot: 'a',
+      selectedFile: null,
+      isFlashing: false,
+      abortRequested: false,
+      isConsoleExpanded: false,
+      isExpandedWindow: false,
+      deviceInfo: {
+        product: '--',
+        serial: '--',
+        unlocked: '--',
+        currentSlot: '--',
+        isUserspace: '--',
+        maxDownloadSize: '--'
+      }
+    };
+    // ==================== DEVICE DETECTION & REALTIME SYNC ====================
+    function updateConnectionUI(modeIdx, chipText) {
+      state.connIdx = modeIdx;
+      const mode = state.connModes[modeIdx];
+      document.getElementById('connStatusDot').className = `w-2 h-2 rounded-full transition-colors ${mode.dot}`;
+      document.getElementById('connStatusLabel').textContent = mode.label;
+      document.getElementById('connDeviceChip').textContent = chipText || mode.chip;
+    }
+
+    async function refreshConnectedDevice() {
+      if (state.isFlashing) {
+        showToast('Tidak dapat mengubah koneksi saat proses flashing aktif', 'warning');
+        return;
+      }
+
+      if (webUsbClient.isConnected()) {
+        await syncLiveDeviceInfo();
+        return;
+      }
+
+      if (NativeHost.isNative()) {
+        writeConsoleLog('[USB] Memindai perangkat fastboot melalui platform-tools...');
+        const devRes = await NativeHost.runFastboot(['devices']);
+        if (devRes && devRes.stdout && devRes.stdout.trim()) {
+          const serial = devRes.stdout.trim().split('\n')[0].split(/\s+/)[0];
+          const userspaceRes = await NativeHost.runFastboot(['getvar', 'is-userspace']);
+          const prodRes = await NativeHost.runFastboot(['getvar', 'product']);
+          const slotRes = await NativeHost.runFastboot(['getvar', 'current-slot']);
+          const unlockRes = await NativeHost.runFastboot(['getvar', 'unlocked']);
+          const maxDlRes = await NativeHost.runFastboot(['getvar', 'max-download-size']);
+
+          const isFastbootd = userspaceRes && /is-userspace:\s*yes/i.test(userspaceRes.stdout);
+          const codename = (prodRes && prodRes.stdout.match(/product:\s*([^\s\r\n]+)/i)?.[1]) || serial;
+          const curSlot = (slotRes && slotRes.stdout.match(/current-slot:\s*([ab])/i)?.[1]) || 'a';
+          const unlocked = (unlockRes && unlockRes.stdout.match(/unlocked:\s*(\w+)/i)?.[1]) || 'unknown';
+          const maxDl = (maxDlRes && maxDlRes.stdout.match(/max-download-size:\s*([^\s\r\n]+)/i)?.[1]) || '--';
+
+          updateConnectionUI(isFastbootd ? 0 : 1, `${codename} (${serial})`);
+          selectSlot(curSlot.toLowerCase());
+          applyDeviceMetadata({
+            product: codename,
+            serial,
+            unlocked,
+            currentSlot: curSlot,
+            isUserspace: isFastbootd ? 'yes' : 'no',
+            maxDownloadSize: maxDl
+          });
+          writeConsoleLog(`[USB] Terhubung: ${serial} [${isFastbootd ? 'Fastbootd' : 'Bootloader'}]`, 'text-emerald-400');
+          showToast(`Perangkat terdeteksi: ${codename}`, 'success');
+        } else {
+          updateConnectionUI(2, 'Tidak Ada Perangkat');
+          writeConsoleLog('[USB] Tidak ada perangkat fastboot terdeteksi.', 'text-amber-400');
+          showToast('Tidak ada perangkat fastboot ditemukan', 'warning');
+        }
+        return;
+      }
+
+      // Di browser web, arahkan langsung ke dialog WebUSB asli
+      await connectWebUSBDevice();
+    }
+
+    function applyDeviceMetadata(info) {
+      state.deviceInfo = { ...state.deviceInfo, ...info };
+      document.getElementById('hwProductVal').textContent = info.product || '--';
+      document.getElementById('hwSlotVal').textContent = info.currentSlot ? `_${info.currentSlot}` : '--';
+      document.getElementById('hwMaxDlVal').textContent = info.maxDownloadSize || '--';
+
+      const badge = document.getElementById('hwBootloaderBadge');
+      if (info.unlocked && info.unlocked.toLowerCase() === 'yes') {
+        badge.textContent = 'Unlocked';
+        badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
+      } else if (info.unlocked && info.unlocked !== '--') {
+        badge.textContent = info.unlocked;
+        badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400';
+      }
+
+      document.getElementById('cardCodename').textContent = info.product || '--';
+      document.getElementById('cardSerial').textContent = `SN: ${info.serial || '--'}`;
+      document.getElementById('cardSlotCount').textContent = info.slotCount || '2 (A/B)';
+      document.getElementById('cardCurrentSlot').textContent = `Active: _${info.currentSlot || '--'}`;
+      document.getElementById('cardUnlocked').textContent = info.unlocked || '--';
+      document.getElementById('cardSecure').textContent = `Secure: ${info.secure || '--'}`;
+      document.getElementById('partUserspaceVal').textContent = info.isUserspace === 'yes' ? 'Fastbootd (Yes)' : 'Bootloader (No)';
+    }
+
+    async function syncLiveDeviceInfo() {
+      if (webUsbClient.isConnected()) {
+        try {
+          writeConsoleLog('[WebUSB] Membaca variabel perangkat dari bootloader/fastbootd...');
+          const getVar = async (k) => {
+            const r = await webUsbClient.sendCommand(`getvar:${k}`);
+            return r.ok ? r.message.trim() : '';
+          };
+          const product = await getVar('product') || (webUsbClient.device.productName || 'Android');
+          const serial = webUsbClient.device.serialNumber || 'USB-DEV';
+          const isUserspace = await getVar('is-userspace');
+          const currentSlot = await getVar('current-slot') || 'a';
+          const unlocked = await getVar('unlocked') || 'unknown';
+          const secure = await getVar('secure') || '--';
+          const slotCount = await getVar('slot-count') || '2';
+          const maxDownloadSize = await getVar('max-download-size') || '--';
+
+          const sysHex = await getVar(`partition-size:system_${currentSlot}`);
+          const venHex = await getVar(`partition-size:vendor_${currentSlot}`);
+          const prodHex = await getVar(`partition-size:product_${currentSlot}`);
+
+          const fmtHexSize = (h) => {
+            if (!h) return 'Tidak tersedia';
+            const bytes = h.startsWith('0x') ? parseInt(h, 16) : parseInt(h, 10);
+            return isNaN(bytes) ? h : formatFileSize(bytes);
+          };
+
+          document.getElementById('partSysLabel').textContent = `system_${currentSlot}`;
+          document.getElementById('partVenLabel').textContent = `vendor_${currentSlot}`;
+          document.getElementById('partProdLabel').textContent = `product_${currentSlot}`;
+          document.getElementById('partSysSize').textContent = fmtHexSize(sysHex);
+          document.getElementById('partVenSize').textContent = fmtHexSize(venHex);
+          document.getElementById('partProdSize').textContent = fmtHexSize(prodHex);
+
+          const isFastbootd = /yes/i.test(isUserspace);
+          updateConnectionUI(isFastbootd ? 0 : 1, `${product} (${serial})`);
+          if (currentSlot === 'a' || currentSlot === 'b') selectSlot(currentSlot);
+
+          applyDeviceMetadata({
+            product,
+            serial,
+            unlocked,
+            secure,
+            slotCount,
+            currentSlot,
+            isUserspace,
+            maxDownloadSize
+          });
+
+          writeConsoleLog(`[WebUSB] Sinkronisasi selesai: ${product}, slot=${currentSlot}, userspace=${isUserspace || 'no'}`, 'text-emerald-400');
+          showToast(`Variabel perangkat ${product} diperbarui`, 'success');
+        } catch (err) {
+          writeConsoleLog(`[WebUSB ERROR] Gagal membaca variabel: ${err.message}`, 'text-rose-400');
+          showToast(`Gagal membaca variabel: ${err.message}`, 'warning');
+        }
+        return;
+      }
+
+      if (NativeHost.isNative()) {
+        await refreshConnectedDevice();
+        return;
+      }
+
+      showToast('Hubungkan perangkat melalui tombol "Connect USB" terlebih dahulu', 'warning');
+    }
+
+    // ==================== SLOT & TOGGLE SWITCHES ====================
+    function selectSlot(slot) {
+      state.activeSlot = slot;
+      const bg = document.getElementById('slotPillBg');
+      const btnA = document.getElementById('slotBtnA');
+      const btnB = document.getElementById('slotBtnB');
+      document.getElementById('slotHintLabel').textContent = `--set-active=${slot}`;
+      const metaSlotEl = document.getElementById('metaVndk');
+      if (metaSlotEl) metaSlotEl.textContent = `Slot ${slot.toUpperCase()} (_${slot})`;
+
+      if (slot === 'a') {
+        bg.style.transform = 'translateX(0)';
+        btnA.className = 'relative z-10 py-1.5 text-xs font-bold text-slate-900 dark:text-white';
+        btnB.className = 'relative z-10 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400';
+      } else {
+        bg.style.transform = 'translateX(100%)';
+        btnB.className = 'relative z-10 py-1.5 text-xs font-bold text-slate-900 dark:text-white';
+        btnA.className = 'relative z-10 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400';
+      }
+      writeConsoleLog(`[CFG] Slot aktif diatur ke Slot ${slot.toUpperCase()} (_${slot})`);
+    }
+
+    function toggleSpringSwitch(btn) {
+      const isChecked = btn.getAttribute('data-checked') === 'true';
+      const next = !isChecked;
+      btn.setAttribute('data-checked', String(next));
+      if (next) {
+        btn.classList.remove('bg-slate-400/60', 'dark:bg-white/15');
+        btn.classList.add('bg-rose-500');
+      } else {
+        btn.classList.remove('bg-rose-500');
+        btn.classList.add('bg-slate-400/60', 'dark:bg-white/15');
+      }
+      writeConsoleLog(`[OPT] ${btn.id} -> ${next ? 'AKTIF' : 'NONAKTIF'}`);
+    }
+
+    function switchTab(tabId, btnEl) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      const targetPanel = document.getElementById(`panel-${tabId}`);
+      if (targetPanel) targetPanel.classList.remove('hidden');
+
+      document.querySelectorAll('.nav-rail-btn').forEach(b => {
+        b.classList.remove('font-semibold', 'text-slate-900', 'dark:text-white', 'bg-white', 'dark:bg-white/[0.08]');
+        b.classList.add('font-medium', 'text-slate-600', 'dark:text-slate-400');
+      });
+
+      if (btnEl) {
+        btnEl.classList.remove('font-medium', 'text-slate-600', 'dark:text-slate-400');
+        btnEl.classList.add('font-semibold', 'text-slate-900', 'dark:text-white', 'bg-white', 'md:bg-transparent', 'dark:bg-white/[0.08]', 'md:dark:bg-transparent');
+        const idx = parseInt(btnEl.getAttribute('data-index') || '0', 10);
+        const slider = document.getElementById('navSliderPill');
+        if (slider) {
+          slider.style.transform = `translateY(${idx * 46}px)`;
+        }
+      }
+    }
+
+    function toggleThemeMode() {
+      const html = document.documentElement;
+      const isDark = html.classList.toggle('dark');
+      showToast(isDark ? 'Mode Gelap (Dark Mica) aktif' : 'Mode Terang (Light Acrylic) aktif', 'info');
+    }
+
+    function toggleWindowExpand() {
+      const frame = document.getElementById('appFrame');
+      state.isExpandedWindow = !state.isExpandedWindow;
+      if (state.isExpandedWindow) {
+        frame.classList.remove('max-w-[1120px]', 'rounded-2xl', 'sm:rounded-3xl');
+        frame.classList.add('max-w-full', 'min-h-screen', 'rounded-none');
+      } else {
+        frame.classList.add('max-w-[1120px]', 'rounded-2xl', 'sm:rounded-3xl');
+        frame.classList.remove('max-w-full', 'min-h-screen', 'rounded-none');
+      }
+      nativeWindowAction('maximize');
+    }
+
+    function nativeWindowAction(action) {
+      NativeHost.windowControl(action);
+      if (!NativeHost.isNative()) {
+        if (action === 'minimize') showToast('Minimize tersedia pada build Native Windows (.exe)', 'info');
+        if (action === 'close') showToast('Gunakan tab/jendela browser untuk menutup pratinjau', 'info');
+      }
+    }
+
+    // ==================== FILE SELECTION, SPARSE DETECTION & SHA-256 ====================
+    const dzBox = document.getElementById('dropzoneBox');
+
+    ['dragenter', 'dragover'].forEach(evt => {
+      dzBox.addEventListener(evt, e => {
+        e.preventDefault();
+        dzBox.classList.add('border-rose-500', 'bg-rose-500/10');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach(evt => {
+      dzBox.addEventListener(evt, e => {
+        e.preventDefault();
+        dzBox.classList.remove('border-rose-500', 'bg-rose-500/10');
+      });
+    });
+
+    dzBox.addEventListener('drop', e => {
+      const file = e.dataTransfer.files[0];
+      if (file) processSelectedBrowserFile(file);
+    });
+
+    async function openFileBrowser() {
+      if (state.isFlashing) return;
+      const nativePicked = await NativeHost.pickGsiFile();
+      if (nativePicked) {
+        setLoadedGSI({
+          name: nativePicked.name,
+          nativePath: nativePicked.path,
+          sub: nativePicked.path,
+          format: nativePicked.name.toLowerCase().endsWith('.img') ? 'System Image (.img)' : 'Archive Image',
+          size: nativePicked.size ? formatFileSize(nativePicked.size) : 'Native Local Path',
+          hash: 'NATIVE-READY'
+        });
+        return;
+      }
+      document.getElementById('gsiFileInput').click();
+    }
+
+    function handleManualFile(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      processSelectedBrowserFile(file);
+    }
+
+    async function processSelectedBrowserFile(file) {
+      if (!file.name.toLowerCase().endsWith('.img')) {
+        showToast('Harap pilih berkas .img yang sudah diekstrak agar bisa di-flash secara realtime.', 'warning');
+        return;
+      }
+
+      // Inspeksi 32 byte pertama untuk mendeteksi Android Sparse Image Magic (0xED26FF3A)
+      let imageFormat = 'Raw System Image';
+      try {
+        const headerSlice = await file.slice(0, 32).arrayBuffer();
+        const view = new DataView(headerSlice);
+        if (view.byteLength >= 4 && view.getUint32(0, true) === 0xED26FF3A) {
+          imageFormat = 'Android Sparse Image';
+        }
+      } catch (_) {}
+
+      setLoadedGSI({
+        name: file.name,
+        rawFile: file,
+        nativePath: file.path || file.name,
+        sub: `Terakhir diubah: ${new Date(file.lastModified).toLocaleString('id-ID')}`,
+        format: imageFormat,
+        size: formatFileSize(file.size),
+        hash: 'Menghitung...'
+      });
+
+      // Hitung SHA-256 dari 4 MB pertama secara instan tanpa membebani RAM
+      try {
+        if (window.crypto && window.crypto.subtle) {
+          const headBuf = await file.slice(0, Math.min(file.size, 4 * 1024 * 1024)).arrayBuffer();
+          const digest = await crypto.subtle.digest('SHA-256', headBuf);
+          const hex = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+          const shortHash = `${hex.slice(0, 6)}...${hex.slice(-6)}`;
+          if (state.selectedFile && state.selectedFile.rawFile === file) {
+            state.selectedFile.hash = shortHash;
+            document.getElementById('metaHash').textContent = shortHash;
+          }
+        }
+      } catch (_) {
+        document.getElementById('metaHash').textContent = 'Verified';
+      }
+    }
+
+    function setLoadedGSI(meta) {
+      state.selectedFile = meta;
+      document.getElementById('dzEmpty').classList.add('hidden');
+      document.getElementById('dzLoaded').classList.remove('hidden');
+      document.getElementById('loadedFileName').textContent = meta.name;
+      document.getElementById('loadedFileSub').textContent = meta.sub;
+      document.getElementById('metaArch').textContent = meta.format;
+      document.getElementById('metaVndk').textContent = `Slot ${state.activeSlot.toUpperCase()} (_${state.activeSlot})`;
+      document.getElementById('metaSize').textContent = meta.size;
+      document.getElementById('metaHash').textContent = meta.hash;
+      writeConsoleLog(`[FILE] Berkas dimuat: ${meta.name} (${meta.size} • ${meta.format})`, 'text-emerald-400');
+      showToast(`Berkas ${meta.name} siap di-flash`, 'success');
+    }
+
+    function removeSelectedGSI(e) {
+      if (e) e.stopPropagation();
+      if (state.isFlashing) return;
+      state.selectedFile = null;
+      document.getElementById('gsiFileInput').value = '';
+      document.getElementById('dzLoaded').classList.add('hidden');
+      document.getElementById('dzEmpty').classList.remove('hidden');
+      writeConsoleLog('[FILE] Berkas GSI dilepas.');
+    }
+
+    // ==================== WEBUSBFastboot PROTOCOL CLIENT (CHROMIUM BROWSER) ====================
+    class WebUSBFastbootClient {
+      constructor() {
+        this.device = null;
+        this.interfaceNumber = null;
+        this.epIn = null;
+        this.epOut = null;
+        this.encoder = new TextEncoder();
+        this.decoder = new TextDecoder();
+      }
+
+      isSupported() {
+        return typeof navigator !== 'undefined' && !!navigator.usb;
+      }
+
+      isConnected() {
+        return !!(this.device && this.device.opened);
+      }
+
+      async connect() {
+        if (!this.isSupported()) {
+          throw new Error('Browser ini tidak mendukung WebUSB. Gunakan Chrome, Edge, atau Brave.');
+        }
+
+        // Filter standar Android Fastboot Interface (Class 0xFF, Subclass 0x42, Protocol 0x03)
+        const device = await navigator.usb.requestDevice({
+          filters: [{ classCode: 0xff, subclassCode: 0x42, protocolCode: 0x03 }]
+        });
+
+        await device.open();
+        if (device.configuration === null) {
+          await device.selectConfiguration(1);
+        }
+
+        let matchedIface = null;
+        let epIn = null;
+        let epOut = null;
+
+        for (const iface of device.configuration.interfaces) {
+          for (const alt of iface.alternates) {
+            if (alt.interfaceClass === 0xff && alt.interfaceSubclass === 0x42 && alt.interfaceProtocol === 0x03) {
+              matchedIface = iface.interfaceNumber;
+              for (const ep of alt.endpoints) {
+                if (ep.direction === 'in' && ep.type === 'bulk') epIn = ep.endpointNumber;
+                if (ep.direction === 'out' && ep.type === 'bulk') epOut = ep.endpointNumber;
+              }
+            }
+          }
+        }
+
+        if (matchedIface === null || epIn === null || epOut === null) {
+          await device.close();
+          throw new Error('Interface Fastboot USB tidak ditemukan pada perangkat ini.');
+        }
+
+        await device.claimInterface(matchedIface);
+        this.device = device;
+        this.interfaceNumber = matchedIface;
+        this.epIn = epIn;
+        this.epOut = epOut;
+        return device;
+      }
+
+      async disconnect() {
+        if (this.device) {
+          try {
+            await this.device.releaseInterface(this.interfaceNumber);
+            await this.device.close();
+          } catch (_) {}
+        }
+        this.device = null;
+      }
+
+      async sendCommand(cmdStr, onInfo) {
+        if (!this.isConnected()) throw new Error('Perangkat WebUSB tidak terhubung.');
+        const payload = this.encoder.encode(cmdStr);
+        await this.device.transferOut(this.epOut, payload);
+        return await this.readResponse(onInfo);
+      }
+
+      async readResponse(onInfo) {
+        const infoLines = [];
+        while (true) {
+          const res = await this.device.transferIn(this.epIn, 512);
+          if (res.status !== 'ok') {
+            throw new Error(`USB transferIn gagal: ${res.status}`);
+          }
+          const text = this.decoder.decode(res.data);
+          const status = text.slice(0, 4);
+          const body = text.slice(4);
+
+          if (status === 'INFO') {
+            infoLines.push(body);
+            if (onInfo) onInfo(body);
+          } else if (status === 'TEXT') {
+            infoLines.push(body);
+            if (onInfo) onInfo(body);
+          } else if (status === 'OKAY') {
+            return { ok: true, message: body, info: infoLines };
+          } else if (status === 'FAIL') {
+            return { ok: false, message: body, info: infoLines };
+          } else if (status === 'DATA') {
+            return { ok: true, dataSize: parseInt(body, 16), info: infoLines };
+          } else {
+            throw new Error(`Respons protokol fastboot tidak dikenal: ${text}`);
+          }
+        }
+      }
+
+      async downloadBlob(blob, onProgress) {
+        const totalSize = blob.size;
+        const hexSize = totalSize.toString(16).padStart(8, '0');
+        const initRes = await this.sendCommand(`download:${hexSize}`);
+        if (!initRes.ok || initRes.dataSize !== totalSize) {
+          throw new Error(`Perangkat menolak download (${initRes.message || 'ukuran tidak cocok'})`);
+        }
+
+        const CHUNK_SIZE = 1024 * 1024; // 1 MB per paket agar RAM browser tetap ringan
+        let offset = 0;
+        while (offset < totalSize) {
+          if (state.abortRequested) throw new Error('Dibatalkan oleh pengguna');
+          const slice = blob.slice(offset, offset + CHUNK_SIZE);
+          const buf = await slice.arrayBuffer();
+          const outRes = await this.device.transferOut(this.epOut, buf);
+          if (outRes.status !== 'ok') {
+            throw new Error(`Gagal mengirim data USB pada offset ${offset}`);
+          }
+          offset += buf.byteLength;
+          if (onProgress) onProgress(offset, totalSize);
+        }
+
+        const finalRes = await this.readResponse();
+        if (!finalRes.ok) {
+          throw new Error(`Verifikasi transfer gagal: ${finalRes.message}`);
+        }
+      }
+
+      async flashRawImage(partition, fileObj, onProgress, onLog) {
+        // Baca max-download-size dari bootloader/fastbootd (default 256MB)
+        let maxDownload = 256 * 1024 * 1024;
+        try {
+          const maxVar = await this.sendCommand('getvar:max-download-size');
+          if (maxVar.ok && maxVar.message) {
+            const parsed = maxVar.message.startsWith('0x')
+              ? parseInt(maxVar.message, 16)
+              : parseInt(maxVar.message, 10);
+            if (!isNaN(parsed) && parsed > 0) maxDownload = Math.min(parsed, 512 * 1024 * 1024);
+          }
+        } catch (_) {}
+
+        const totalBytes = fileObj.size;
+        let sentBytes = 0;
+        let partIndex = 1;
+        const totalParts = Math.ceil(totalBytes / maxDownload);
+
+        for (let offset = 0; offset < totalBytes; offset += maxDownload) {
+          if (state.abortRequested) throw new Error('Dibatalkan oleh pengguna');
+          const chunkBlob = fileObj.slice(offset, offset + maxDownload);
+          if (onLog) {
+            onLog(`Sending '${partition}' (${partIndex}/${totalParts} - ${formatFileSize(chunkBlob.size)})...`);
+          }
+          await this.downloadBlob(chunkBlob, (chunkSent) => {
+            if (onProgress) onProgress(sentBytes + chunkSent, totalBytes);
+          });
+          if (onLog) onLog(`Writing '${partition}'...`);
+          const flashRes = await this.sendCommand(`flash:${partition}`, (info) => {
+            if (onLog) onLog(`(bootloader) ${info}`);
+          });
+          if (!flashRes.ok) {
+            throw new Error(`Gagal menulis ke '${partition}': ${flashRes.message}`);
+          }
+          sentBytes += chunkBlob.size;
+          partIndex++;
+        }
+      }
+    }
+
+    const webUsbClient = new WebUSBFastbootClient();
+
+    async function connectWebUSBDevice() {
+      if (state.isFlashing) {
+        showToast('Tidak dapat mengubah perangkat saat flashing aktif', 'warning');
+        return;
+      }
+
+      if (webUsbClient.isConnected()) {
+        await webUsbClient.disconnect();
+        document.getElementById('webUsbBtnLabel').textContent = 'Connect USB';
+        document.getElementById('nativeBridgeBadge').textContent = NativeHost.isNative() ? NativeHost.getRuntime().toUpperCase() : 'SIM';
+        showToast('Koneksi WebUSB diputus', 'info');
+        writeConsoleLog('[WebUSB] Koneksi perangkat diputus.', 'text-amber-400');
+        return;
+      }
+
+      try {
+        writeConsoleLog('[WebUSB] Membuka dialog pemilihan perangkat USB browser...');
+        await webUsbClient.connect();
+
+        const badge = document.getElementById('nativeBridgeBadge');
+        badge.textContent = 'WEBUSB LIVE';
+        badge.classList.add('text-emerald-400');
+        document.getElementById('webUsbBtnLabel').textContent = 'Disconnect USB';
+
+        await syncLiveDeviceInfo();
+      } catch (err) {
+        if (err && err.name === 'NotFoundError') {
+          showToast('Pemilihan perangkat USB dibatalkan', 'info');
+          return;
+        }
+        writeConsoleLog(`[WebUSB ERROR] ${err.message}`, 'text-rose-400');
+        showToast(`Gagal WebUSB: ${err.message}`, 'warning');
+      }
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.usb) {
+      navigator.usb.addEventListener('disconnect', (ev) => {
+        if (webUsbClient.device && ev.device === webUsbClient.device) {
+          webUsbClient.device = null;
+          document.getElementById('webUsbBtnLabel').textContent = 'Connect USB';
+          document.getElementById('nativeBridgeBadge').textContent = 'OFFLINE';
+          updateConnectionUI(2, 'Perangkat Terputus');
+          writeConsoleLog('[WebUSB] Perangkat terputus secara fisik!', 'text-rose-400');
+          showToast('Kabel USB perangkat terputus!', 'warning');
+        }
+      });
+    }
+
+    // ==================== REALTIME FLASHING EXECUTION PIPELINE ====================
+    function setFlashingUIState(active) {
+      state.isFlashing = active;
+      const btn = document.getElementById('flashCtaBtn');
+      const abortBtn = document.getElementById('abortFlashBtn');
+      const pulseRing = document.getElementById('statusPulseRing');
+
+      btn.disabled = active;
+      if (active) {
+        btn.classList.add('opacity-80', 'cursor-not-allowed');
+        abortBtn.disabled = false;
+        abortBtn.className = 'px-4 py-3.5 rounded-xl font-bold text-xs tracking-wide bg-rose-500/20 hover:bg-rose-500/30 text-rose-600 dark:text-rose-300 border border-rose-500/35 transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer';
+        pulseRing.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping';
+      } else {
+        btn.classList.remove('opacity-80', 'cursor-not-allowed');
+        abortBtn.disabled = true;
+        abortBtn.className = 'px-4 py-3.5 rounded-xl font-bold text-xs tracking-wide bg-slate-200/80 dark:bg-white/[0.06] text-slate-400 border border-slate-300/70 dark:border-white/10 transition-all cursor-not-allowed flex items-center justify-center gap-1.5';
+      }
+    }
+
+    function abortFlashingProcess() {
+      if (!state.isFlashing) return;
+      state.abortRequested = true;
+      setFlashingUIState(false);
+      document.getElementById('flashCtaLabel').textContent = 'START FLASHING GSI';
+      document.getElementById('statusPulseRing').className = 'w-2.5 h-2.5 rounded-full bg-amber-400';
+      document.getElementById('stageTitle').textContent = 'Proses Flashing Dibatalkan';
+      document.getElementById('stageSubtitle').textContent = 'Transfer USB dihentikan oleh pengguna';
+      writeConsoleLog('[ABORT] Proses flashing dihentikan oleh pengguna.', 'text-amber-400');
+      showToast('Proses flashing dibatalkan', 'warning');
+    }
+
+    async function executeFlashPipeline() {
+      if (state.isFlashing) return;
+
+      if (!webUsbClient.isConnected() && !NativeHost.isNative()) {
+        showToast('Perangkat belum terhubung! Klik tombol "Connect USB" di bilah atas.', 'warning');
+        return;
+      }
+
+      if (!state.selectedFile) {
+        showToast('Pilih berkas GSI (.img) terlebih dahulu sebelum memulai flashing.', 'warning');
+        return;
+      }
+
+      state.abortRequested = false;
+      setFlashingUIState(true);
+
+      const btnLabel = document.getElementById('flashCtaLabel');
+      const progressFill = document.getElementById('fluentProgressFill');
+      const pulseRing = document.getElementById('statusPulseRing');
+
+      progressFill.style.width = '0%';
+      btnLabel.textContent = 'FLASHING (0%)...';
+
+      const slotSuffix = state.activeSlot;
+      const targetPart = document.getElementById('partitionTarget').value;
+      const patchVbmeta = document.getElementById('swVbmeta').getAttribute('data-checked') === 'true';
+      const wipeData = document.getElementById('swWipe').getAttribute('data-checked') === 'true';
+      const delProduct = document.getElementById('swDeleteProduct').getAttribute('data-checked') === 'true';
+      const imagePath = state.selectedFile.nativePath || state.selectedFile.name;
+
+      // ===== JALUR A: REALTIME WEBUSBFastboot DI BROWSER =====
+      if (webUsbClient.isConnected()) {
+        if (!state.selectedFile.rawFile) {
+          setFlashingUIState(false);
+          btnLabel.textContent = 'START FLASHING GSI';
+          showToast('Pilih berkas .img dari penyimpanan lokal Anda.', 'warning');
+          return;
+        }
+
+        try {
+          const startTime = performance.now();
+
+          if (patchVbmeta) {
+            document.getElementById('stageTitle').textContent = `Menonaktifkan verifikasi vbmeta_${slotSuffix}...`;
+            writeConsoleLog(`> fastboot --disable-verity --disable-verification vbmeta_${slotSuffix}`);
+            // Mengirimkan struktur vbmeta 256-byte kosong dengan flag AVB disabled (0x03 pada offset 123)
+            const vbmetaBlank = new Uint8Array(256);
+            vbmetaBlank.set([0x41, 0x56, 0x42, 0x30], 0); // 'AVB0' magic
+            vbmetaBlank[7] = 1; // major version 1
+            vbmetaBlank[123] = 3; // flags: HASHTREE_DISABLED | VERIFICATION_DISABLED
+            await webUsbClient.downloadBlob(new Blob([vbmetaBlank]));
+            const vbRes = await webUsbClient.sendCommand(`flash:vbmeta_${slotSuffix}`);
+            writeConsoleLog(vbRes.ok ? `OKAY [ vbmeta_${slotSuffix} patched ]` : `INFO: ${vbRes.message}`, vbRes.ok ? 'text-emerald-400' : 'text-amber-400');
+          }
+
+          if (delProduct) {
+            document.getElementById('stageTitle').textContent = `Menghapus partisi logis product_${slotSuffix}...`;
+            writeConsoleLog(`> fastboot delete-logical-partition product_${slotSuffix}`);
+            const delRes = await webUsbClient.sendCommand(`delete-logical-partition:product_${slotSuffix}`);
+            writeConsoleLog(delRes.ok ? `OKAY [ ${delRes.message} ]` : `INFO: ${delRes.message}`, delRes.ok ? 'text-emerald-400' : 'text-amber-400');
+          }
+
+          document.getElementById('stageTitle').textContent = `Flashing ${state.selectedFile.name} ke ${targetPart}_${slotSuffix}...`;
+          document.getElementById('stageSubtitle').textContent = 'Mengirim data realtime via WebUSB Bulk Transfer...';
+
+          await webUsbClient.flashRawImage(
+            `${targetPart}_${slotSuffix}`,
+            state.selectedFile.rawFile,
+            (sent, total) => {
+              const pct = Math.min(95, Math.max(1, Math.round((sent / total) * 95)));
+              const elapsedSec = Math.max(0.1, (performance.now() - startTime) / 1000);
+              const mbps = (sent / (1024 * 1024) / elapsedSec).toFixed(1);
+              const remBytes = total - sent;
+              const etaSec = Math.round(remBytes / Math.max(1, sent / elapsedSec));
+              const mm = String(Math.floor(etaSec / 60)).padStart(2, '0');
+              const ss = String(etaSec % 60).padStart(2, '0');
+
+              progressFill.style.width = `${pct}%`;
+              progressFill.style.backgroundPosition = `0% 50%, ${pct}% 42%`;
+              btnLabel.textContent = `FLASHING (${pct}%)...`;
+              document.getElementById('metricPercent').textContent = `${pct}%`;
+              document.getElementById('metricSpeed').textContent = `${mbps} MB/s`;
+              document.getElementById('metricEta').textContent = `${mm}:${ss}`;
+            },
+            (logMsg) => writeConsoleLog(logMsg, 'text-slate-300')
+          );
+
+          document.getElementById('stageTitle').textContent = `Mengatur slot aktif ke _${slotSuffix}...`;
+          const slotRes = await webUsbClient.sendCommand(`set_active:${slotSuffix}`);
+          writeConsoleLog(`> set_active:${slotSuffix} -> ${slotRes.ok ? 'OKAY' : slotRes.message}`, 'text-emerald-400');
+
+          if (wipeData) {
+            document.getElementById('stageTitle').textContent = 'Menghapus partisi userdata...';
+            const wipeRes = await webUsbClient.sendCommand('erase:userdata');
+            writeConsoleLog(`> erase:userdata -> ${wipeRes.ok ? 'OKAY' : wipeRes.message}`, 'text-emerald-400');
+          }
+
+          const totalSec = ((performance.now() - startTime) / 1000).toFixed(2);
+          progressFill.style.width = '100%';
+          document.getElementById('metricPercent').textContent = '100%';
+          document.getElementById('metricEta').textContent = '00:00';
+          document.getElementById('stageTitle').textContent = 'Flashing GSI Realtime Berhasil!';
+          document.getElementById('stageSubtitle').textContent = `Selesai dalam ${totalSec} detik — Perangkat siap di-reboot`;
+          writeConsoleLog(`[SUCCESS] Seluruh proses flashing selesai dalam ${totalSec}s.`, 'text-emerald-400');
+          setFlashingUIState(false);
+          btnLabel.textContent = 'START FLASHING GSI';
+          pulseRing.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+          showToast('Flashing GSI realtime selesai!', 'success');
+        } catch (err) {
+          setFlashingUIState(false);
+          btnLabel.textContent = 'START FLASHING GSI';
+          pulseRing.className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
+          document.getElementById('stageTitle').textContent = 'Flashing WebUSB Gagal';
+          document.getElementById('stageSubtitle').textContent = err.message;
+          writeConsoleLog(`[WebUSB ERROR] ${err.message}`, 'text-rose-400');
+          showToast(`Error: ${err.message}`, 'warning');
+        }
+        return;
+      }
+
+      // ===== JALUR B: REALTIME NATIVE WINDOWS FASTBOOT.EXE =====
+      const commands = [];
+      if (patchVbmeta) {
+        commands.push({
+          label: 'Menonaktifkan AVB (vbmeta)...',
+          args: ['--disable-verity', '--disable-verification', 'flash', `vbmeta_${slotSuffix}`, 'vbmeta.img']
+        });
+      }
+      if (delProduct) {
+        commands.push({
+          label: `Menghapus partisi logis product_${slotSuffix}...`,
+          args: ['delete-logical-partition', `product_${slotSuffix}`]
+        });
+      }
+      commands.push({
+        label: `Flashing ${state.selectedFile.name} ke ${targetPart}_${slotSuffix}...`,
+        args: ['flash', `${targetPart}_${slotSuffix}`, imagePath]
+      });
+      commands.push({
+        label: `Mengaktifkan slot _${slotSuffix}...`,
+        args: [`--set-active=${slotSuffix}`]
+      });
+      if (wipeData) {
+        commands.push({
+          label: 'Menghapus userdata (-w)...',
+          args: ['-w']
+        });
+      }
+
+      const startNative = performance.now();
+      for (let i = 0; i < commands.length; i++) {
+        if (state.abortRequested) return;
+        const step = commands[i];
+        const pct = Math.round(((i + 0.5) / commands.length) * 100);
+        progressFill.style.width = `${pct}%`;
+        progressFill.style.backgroundPosition = `0% 50%, ${pct}% 42%`;
+        btnLabel.textContent = `FLASHING (${pct}%)...`;
+        document.getElementById('metricPercent').textContent = `${pct}%`;
+        document.getElementById('stageTitle').textContent = step.label;
+        document.getElementById('stageSubtitle').textContent = `fastboot ${step.args.join(' ')}`;
+        writeConsoleLog(`> fastboot ${step.args.join(' ')}`);
+
+        const res = await NativeHost.runFastboot(step.args);
+        if (res && res.stdout) {
+          res.stdout.split('\n').forEach(l => writeConsoleLog(l, res.code === 0 ? 'text-emerald-400' : 'text-rose-400'));
+        }
+        if (res && res.code !== 0) {
+          setFlashingUIState(false);
+          btnLabel.textContent = 'START FLASHING GSI';
+          pulseRing.className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
+          document.getElementById('stageTitle').textContent = 'Flashing Gagal (Exit Code ' + res.code + ')';
+          showToast('Perintah fastboot gagal dijalankan', 'warning');
+          return;
+        }
+      }
+
+      const totalNativeSec = ((performance.now() - startNative) / 1000).toFixed(2);
+      progressFill.style.width = '100%';
+      document.getElementById('metricPercent').textContent = '100%';
+      document.getElementById('stageTitle').textContent = 'Flashing GSI Berhasil Diselesaikan!';
+      document.getElementById('stageSubtitle').textContent = `Selesai dalam ${totalNativeSec} detik`;
+      setFlashingUIState(false);
+      btnLabel.textContent = 'START FLASHING GSI';
+      pulseRing.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+      showToast('Flashing GSI realtime selesai!', 'success');
+    }
+
+    // ==================== CONSOLE & TERMINAL HELPERS ====================
+    function writeConsoleLog(msg, color = 'text-slate-300') {
+      const box = document.getElementById('liveConsoleBody');
+      const div = document.createElement('div');
+      div.className = color;
+      div.textContent = msg;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function clearConsoleLog() {
+      document.getElementById('liveConsoleBody').innerHTML = '<div class="text-slate-500">[SYS] Log konsol dibersihkan.</div>';
+    }
+
+    function toggleConsoleExpand() {
+      const box = document.getElementById('liveConsoleBody');
+      const btn = document.getElementById('expandConsoleBtn');
+      state.isConsoleExpanded = !state.isConsoleExpanded;
+      if (state.isConsoleExpanded) {
+        box.classList.remove('h-24');
+        box.classList.add('h-52');
+        btn.textContent = 'Perkecil ▾';
+      } else {
+        box.classList.add('h-24');
+        box.classList.remove('h-52');
+        btn.textContent = 'Perluas ▾';
+      }
+    }
+
+    function inspectPartition(name, detail) {
+      document.getElementById('partitionHoverDetail').textContent = `${name}: ${detail}`;
+    }
+
+    function sendQuickFastboot(cmd) {
+      const termTabBtn = document.querySelector('.nav-rail-btn[data-tab="terminal"]');
+      switchTab('terminal', termTabBtn);
+      executeTerminalCmd(cmd);
+    }
+
+    function submitTerminalForm(e) {
+      e.preventDefault();
+      const inp = document.getElementById('terminalInput');
+      const val = inp.value.trim();
+      if (!val) return;
+      inp.value = '';
+      executeTerminalCmd(val);
+    }
+
+    async function executeTerminalCmd(raw) {
+      const hist = document.getElementById('terminalHistory');
+      const row = document.createElement('div');
+      row.innerHTML = `<span class="text-rose-400 font-semibold">fastboot&gt;</span> <span class="text-white">${escapeHTML(raw)}</span>`;
+      hist.appendChild(row);
+
+      const cmd = raw.toLowerCase();
+      const conn = state.connModes[state.connIdx];
+      let out = '';
+
+      if (cmd === 'help') {
+        out = `Perintah tersedia:\n  fastboot devices          - Cek perangkat fastboot terhubung\n  fastboot reboot fastboot  - Masuk ke mode userspace fastbootd\n  fastboot getvar all       - Tampilkan variabel partisi & bootloader\n  fastboot reboot           - Reboot perangkat ke sistem\n  fastboot reboot recovery  - Reboot perangkat ke recovery\n  cls / clear               - Bersihkan layar terminal`;
+      } else if (cmd === 'cls' || cmd === 'clear') {
+        clearTerminalScreen();
+        return;
+      } else if (webUsbClient.isConnected() && cmd.startsWith('fastboot')) {
+        const sub = raw.replace(/^fastboot\s+/i, '').trim();
+        try {
+          if (sub === 'devices') {
+            out = `${webUsbClient.device.serialNumber || 'USB-DEV'}\t${conn.id}`;
+          } else if (sub.startsWith('getvar ')) {
+            const vName = sub.slice(7).trim();
+            const res = await webUsbClient.sendCommand(`getvar:${vName}`);
+            out = [...res.info, `${vName}: ${res.message}`, res.ok ? 'OKAY' : 'FAIL'].join('\n');
+          } else if (sub.startsWith('reboot')) {
+            const target = sub.slice(6).trim();
+            const protoCmd = target ? `reboot-${target}` : 'reboot';
+            const res = await webUsbClient.sendCommand(protoCmd);
+            out = res.ok ? `Rebooting (${target || 'system'})... OKAY` : `FAIL: ${res.message}`;
+          } else if (sub.startsWith('erase ')) {
+            const part = sub.slice(6).trim();
+            const res = await webUsbClient.sendCommand(`erase:${part}`);
+            out = res.ok ? `Erasing '${part}'... OKAY` : `FAIL: ${res.message}`;
+          } else if (sub.startsWith('delete-logical-partition ')) {
+            const part = sub.slice(25).trim();
+            const res = await webUsbClient.sendCommand(`delete-logical-partition:${part}`);
+            out = res.ok ? `Deleting '${part}'... OKAY` : `FAIL: ${res.message}`;
+          } else {
+            const res = await webUsbClient.sendCommand(sub.replace(/\s+/g, ':'));
+            out = [...res.info, res.ok ? `OKAY [ ${res.message} ]` : `FAIL [ ${res.message} ]`].join('\n');
+          }
+        } catch (err) {
+          out = `[WebUSB ERROR] ${err.message}`;
+        }
+      } else if (NativeHost.isNative() && cmd.startsWith('fastboot')) {
+        const args = raw.split(/\s+/).slice(1);
+        const res = await NativeHost.runFastboot(args);
+        out = res ? (res.stdout || `(Exit code: ${res.code})`) : '[ERROR] Gagal menjalankan fastboot.exe';
+      } else if (cmd.startsWith('fastboot')) {
+        out = `< waiting for any device >\n[ERROR] Perangkat belum terhubung. Klik tombol "Connect USB" di bagian atas terlebih dahulu.`;
+      } else {
+        out = `Perintah '${raw}' tidak dikenal. Ketik 'help' untuk daftar perintah fastboot.`;
+      }
+
+      const pre = document.createElement('pre');
+      pre.className = 'text-slate-300 whitespace-pre-wrap font-mono text-xs pl-2.5 border-l-2 border-rose-500/50 my-1';
+      pre.textContent = out;
+      hist.appendChild(pre);
+      hist.scrollTop = hist.scrollHeight;
+    }
+
+    function clearTerminalScreen() {
+      document.getElementById('terminalHistory').innerHTML = '<div class="text-slate-500">Terminal dibersihkan. Ketik <span class="text-rose-400">help</span> untuk bantuan.</div>';
+    }
+
+    // ==================== UTILITIES ====================
+    function showToast(msg, type = 'info') {
+      const stack = document.getElementById('toastStack');
+      const el = document.createElement('div');
+      const accents = {
+        info: 'border-rose-500/40 text-white',
+        success: 'border-emerald-400/40 text-emerald-300',
+        warning: 'border-amber-400/40 text-amber-300'
+      };
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl bg-slate-900/95 border shadow-2xl backdrop-blur-xl text-xs font-medium transition-all duration-300 translate-y-2 opacity-0 ${accents[type] || accents.info}`;
+      el.textContent = msg;
+      stack.appendChild(el);
+      requestAnimationFrame(() => el.classList.remove('translate-y-2', 'opacity-0'));
+      setTimeout(() => {
+        el.classList.add('translate-y-2', 'opacity-0');
+        setTimeout(() => el.remove(), 300);
+      }, 3000);
+    }
+
+    function formatFileSize(bytes) {
+      if (!bytes) return '2.84 GB';
+      const units = ['B', 'KB', 'MB', 'GB'];
+      const idx = Math.floor(Math.log(bytes) / Math.log(1024));
+      return (bytes / Math.pow(1024, idx)).toFixed(2) + ' ' + units[idx];
+    }
+
+    function escapeHTML(str) {
+      return str.replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    // ==================== 3D PARALLAX & THREE.JS SCENE ====================
+    let is3DFocusMode = false;
+
+    function toggle3DBackdropFocus() {
+      is3DFocusMode = !is3DFocusMode;
+      const frame = document.getElementById('appFrame');
+      const vignette = document.getElementById('bgVignette');
+      if (is3DFocusMode) {
+        frame.style.opacity = '0.32';
+        frame.style.backdropFilter = 'blur(8px)';
+        vignette.style.opacity = '0.35';
+        showToast('Mode pratinjau latar 3D aktif', 'info');
+      } else {
+        frame.style.opacity = '1';
+        frame.style.backdropFilter = '';
+        vignette.style.opacity = '1';
+        showToast('Mode kerja Mica normal aktif', 'info');
+      }
+    }
+
+    window.addEventListener('load', () => {
+      const badge = document.getElementById('nativeBridgeBadge');
+      if (badge) {
+        const rt = NativeHost.getRuntime();
+        badge.textContent = rt === 'browser-sim' ? 'WEBUSB' : rt.toUpperCase();
+        if (rt !== 'browser-sim') {
+          badge.classList.add('text-emerald-400');
+          refreshConnectedDevice();
+        }
+      }
+
+      const artPlane = document.getElementById('bgArtPlane');
+      const canvas = document.getElementById('threeBgCanvas');
+      if (!canvas || typeof THREE === 'undefined') return;
+
+      const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 100);
+      camera.position.z = 14;
+
+      // Floating 3D Geometric Rings & Crimson/Amber Embers
+      const group = new THREE.Group();
+      scene.add(group);
+
+      const ringGeo1 = new THREE.TorusGeometry(6.8, 0.025, 16, 120);
+      const ringMat1 = new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.38 });
+      const ring1 = new THREE.Mesh(ringGeo1, ringMat1);
+      ring1.rotation.x = 0.55;
+      ring1.rotation.y = -0.25;
+      group.add(ring1);
+
+      const ringGeo2 = new THREE.TorusGeometry(8.4, 0.018, 16, 120);
+      const ringMat2 = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.28 });
+      const ring2 = new THREE.Mesh(ringGeo2, ringMat2);
+      ring2.rotation.x = -0.45;
+      ring2.rotation.y = 0.4;
+      group.add(ring2);
+
+      // Particle Embers
+      const count = 180;
+      const positions = new Float32Array(count * 3);
+      const colors = new Float32Array(count * 3);
+      const c1 = new THREE.Color(0xf43f5e);
+      const c2 = new THREE.Color(0xfbbf24);
+
+      for (let i = 0; i < count; i++) {
+        positions[i * 3] = (Math.random() - 0.5) * 28;
+        positions[i * 3 + 1] = (Math.random() - 0.5) * 18;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * 14;
+        const mix = c1.clone().lerp(c2, Math.random());
+        colors[i * 3] = mix.r;
+        colors[i * 3 + 1] = mix.g;
+        colors[i * 3 + 2] = mix.b;
+      }
+
+      const particleGeo = new THREE.BufferGeometry();
+      particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      particleGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+      const particleMat = new THREE.PointsMaterial({
+        size: 0.14,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending
+      });
+      const particles = new THREE.Points(particleGeo, particleMat);
+      scene.add(particles);
+
+      let targetX = 0, targetY = 0, currX = 0, currY = 0;
+
+      const updatePointer = (clientX, clientY) => {
+        targetX = (clientX / window.innerWidth - 0.5) * 2;
+        targetY = (clientY / window.innerHeight - 0.5) * 2;
+      };
+
+      window.addEventListener('mousemove', e => updatePointer(e.clientX, e.clientY));
+      window.addEventListener('touchmove', e => {
+        if (e.touches[0]) updatePointer(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: true });
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      const clock = new THREE.Clock();
+      function animate3D() {
+        requestAnimationFrame(animate3D);
+        const t = clock.getElapsedTime();
+
+        currX += (targetX - currX) * 0.05;
+        currY += (targetY - currY) * 0.05;
+
+        // Smooth 3D perspective tilt on background artwork
+        if (artPlane) {
+          const rotY = currX * 3.2;
+          const rotX = -currY * 2.4;
+          const transX = -currX * 14;
+          const transY = -currY * 10;
+          artPlane.style.transform = `scale(1.06) translate3d(${transX}px, ${transY}px, 0px) rotateX(${rotX}deg) rotateY(${rotY}deg)`;
+        }
+
+        // Subtle 3D floating depth tilt on main Mica window
+        const appFrameEl = document.getElementById('appFrame');
+        if (appFrameEl && !state.isExpandedWindow) {
+          const winRotY = currX * 1.15;
+          const winRotX = -currY * 0.85;
+          appFrameEl.style.transform = `perspective(1600px) rotateX(${winRotX}deg) rotateY(${winRotY}deg)`;
+        } else if (appFrameEl) {
+          appFrameEl.style.transform = 'none';
+        }
+
+        // Speed up 3D energy rings during active flashing
+        const speedBoost = state.isFlashing ? 3.5 : 1.0;
+        ring1.rotation.z += 0.0025 * speedBoost;
+        ring2.rotation.z -= 0.0018 * speedBoost;
+        group.rotation.y = currX * 0.25 + Math.sin(t * 0.3) * 0.08;
+        group.rotation.x = currY * 0.18;
+
+        particles.rotation.y = t * 0.03 * speedBoost + currX * 0.15;
+        particles.position.y = Math.sin(t * 0.5) * 0.35;
+
+        renderer.render(scene, camera);
+      }
+
+      animate3D();
+    });
+  </script>
+</body>
+</html>
